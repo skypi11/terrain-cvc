@@ -76,6 +76,12 @@ function itemsOn(day) {
   return list.sort((a, b) => (a.debut || '99').localeCompare(b.debut || '99'));
 }
 const TYPE_CLS = {'Préventif':'t-mens', 'Visite mensuelle':'t-mens', 'Visite':'t-mens', 'Ronde':'t-mens', 'Curatif':'t-dep', 'Dépannage':'t-dep', 'Travaux':'t-prev', 'Divers':'t-div'};
+function isDone(p) {
+  if (p.reunion) return false;
+  if (p.statut === 'Clôturé') return true;
+  if (p.statut === 'Ouvert') return false;
+  return p.date < iso(new Date());
+}
 function visitPoints(p) {
   const s = site(p.site); if (!s) return [];
   const vs = s.visites || [];
@@ -113,13 +119,14 @@ function toast(t) { const d = document.createElement('div'); d.className = 'toas
 function visitCard(p) {
   if (p.reunion) return `<div class="vis reu"><div class="h">${esc(p.debut)}<small>${esc(p.fin)}</small></div><div><b>${esc(p.titre)}</b><div class="mut small">Rien d'autre sur ce créneau</div></div></div>`;
   const s = site(p.site) || {};
+  const done = isDone(p);
   const pts = visitPoints(p).length, st = LS.get('v.' + p.id, []).length;
-  return `<a class="vis ${TYPE_CLS[p.type] || ''}" href="#visite/${esc(p.id)}">
+  return `<a class="vis ${TYPE_CLS[p.type] || ''}${done ? ' done' : ''}" href="#visite/${esc(p.id)}">
     <div class="h">${esc(p.debut || '—')}${p.fin ? `<small>${esc(p.fin)}</small>` : ''}</div>
     <div><b>${esc(s.nom || p.lieu || p.titre || 'Intervention')}</b>
       <div class="small">${esc(p.type || '')}${p.titre && (s.nom || p.lieu) ? ' · ' + esc(p.titre) : ''}</div>
       <div class="mut small">${esc([s.ville || p.ville, p.duree, p.ref ? 'Twimm ' + p.ref : ''].filter(Boolean).join(' · '))}</div></div>
-    ${pts ? `<span class="badge${st === pts ? ' ok' : ''}">${st}/${pts}</span>` : '<span class="chev">›</span>'}</a>`;
+    ${done ? '<span class="badge ok">Fait ✓</span>' : (p.statut === 'Ouvert' && p.date < iso(new Date())) ? '<span class="badge r">Pas clôturé</span>' : pts ? `<span class="badge${st === pts ? ' ok' : ''}">${st}/${pts}</span>` : '<span class="chev">›</span>'}</a>`;
 }
 function viewPlanning() {
   const mode = LS.get('pv', 'jour');
@@ -172,7 +179,11 @@ function viewVisite(id) {
   if (!p) { location.hash = ''; return; }
   const s = site(p.site);
   const when = `${cap(longDate(parse(p.date)))}${p.debut ? ' · ' + p.debut + (p.fin ? '–' + p.fin : '') : ''}${p.ref ? ' · Twimm ' + p.ref : ''}`;
-  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="badge">${esc(p.type || 'Intervention')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.titre ? `<p>${esc(p.titre)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div><div class="note">Pas encore de fiche pour ce site. Après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il crée la fiche.</div>`, {back: true}); return; }
+  const done = isDone(p);
+  const late = !done && p.statut === 'Ouvert' && p.date < iso(new Date());
+  const doneBox = late ? `<div class="box red"><b>Bon encore ouvert dans Twimm</b><p class="small" style="margin:4px 0 0">La date est passée mais l'intervention n'est pas clôturée.</p></div>` : done ? `<div class="donebox"><b>Intervention faite ✓</b>${p.cr ? `<p class="small" style="margin:6px 0 0">${esc(p.cr)}</p>` : '<p class="small mut" style="margin:4px 0 0">Clôturée dans Twimm.</p>'}</div>` : '';
+  const twimm = (p.objet || (p.gammes && p.gammes.length)) ? `<section class="card"><h2>Ce que dit le bon Twimm</h2>${p.objet ? `<p style="margin:0 0 8px">${esc(p.objet)}</p>` : ''}${p.gammes && p.gammes.length ? `<div class="gam">${p.gammes.map(g => `<div><b>${esc(g[0])}</b><span>${esc(g[1])}</span></div>`).join('')}</div>` : ''}${p.autres && p.autres.length ? `<h3 class="sub">Autres bons ouverts sur ce site</h3>${p.autres.map(o => `<p class="small" style="margin:4px 0"><b>${esc(o[0])}</b> · ${esc(o[1])}</p>`).join('')}` : ''}</section>` : '';
+  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="badge">${esc(p.type || 'Intervention')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); return; }
   const pts = visitPoints(p), st = new Set(LS.get('v.' + p.id, []));
   const last = DATA.interventions.filter(i => i.site === s.id).sort((a, b) => b.date.localeCompare(a.date))[0];
   const dkey = x => x.split('/').reverse().join('');
@@ -180,8 +191,10 @@ function viewVisite(id) {
   shell(s.nom, `
   <div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="badge">${esc(p.type)}</span><h1>${esc(s.nom)}</h1>
     <div class="mut">${esc(when)}</div>${p.titre ? `<p>${esc(p.titre)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>
+  ${doneBox}
   ${accesBox(s)}
   ${vigBox(s)}
+  ${twimm}
   <section class="card"><div class="sec-h"><h2>À faire sur place</h2><span class="badge${st.size === pts.length && pts.length ? ' ok' : ''}">${st.size}/${pts.length}</span></div>
     <div class="cl">${pts.map((x, i) => `<label><input type="checkbox" data-pt="${i}" ${st.has(i) ? 'checked' : ''}><span>${esc(x.t)}${x.tache ? ' <em class="tag">tâche en cours</em>' : ''}</span></label>`).join('') || '<p class="mut">Rien de noté pour ce type de visite.</p>'}</div>
     <p class="mut small" style="margin:10px 0 0">Après la visite, dicte à Claude ce que tu as fait : il te rend le compte rendu Twimm et met la fiche à jour.</p></section>
