@@ -1,3 +1,4 @@
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 {
 'use strict';
 const $ = s => document.querySelector(s);
@@ -97,7 +98,7 @@ const ICON = {
 };
 function shell(title, body, opts = {}) {
   const h = location.hash.slice(1);
-  const tab = h.startsWith('site') ? 'sites' : h === 'taches' ? 'tasks' : 'plan';
+  const tab = h.startsWith('site') || h.startsWith('contrat') ? 'sites' : h === 'taches' ? 'tasks' : 'plan';
   const n = openTasks().length;
   app.innerHTML = `
   <header class="top">${opts.back ? `<button class="back" aria-label="Retour" data-act="back">‹</button>` : ''}
@@ -170,6 +171,27 @@ function viewPlanning() {
 function accesBox(s) {
   return `<div class="box blue">${s.acces.map(a => `<div class="row"><b>${esc(a.k)}</b><span>${a.code ? `<span class="code">${esc(a.code)}</span>${a.v ? '<br>' : ''}` : ''}${a.v ? esc(a.v) : (a.code ? '' : '<span class="vide">À compléter</span>')}${a.ph ? `<br><button type="button" class="ph-in" data-full="${esc(a.ph)}" data-cap="${esc(a.k)}"><img data-ph="${esc(a.ph)}" data-t="1" alt=""></button>` : ''}</span></div>`).join('')}</div>`;
 }
+function contratBox(c, opts = {}) {
+  if (!c) return '';
+  return `<div class="box contrat"><h3>Ce que comprend le contrat</h3>
+  ${c.notes && c.notes.length ? `<p class="cnote">${c.notes.map(esc).join('<br>')}</p>` : ''}
+  ${c.lignes.map(l => `<div class="cl"><b>${esc(l[0])}</b><span>${l[1].map(esc).join(' · ')}</span></div>`).join('')}
+  <p class="mut small">${esc(c.source)}.${c.fiche && !opts.page ? '' : ''}</p></div>`;
+}
+const normN = n => (n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)|crous|residence|sdc|lycee|ccas toulon|chaud|^\W+/g, ' ').replace(/\b(les|le|la|l|de|du|des)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+function contratFor(name) {
+  const n = normN(name); if (!n) return null;
+  return (DATA.contrats || []).find(c => { const m = normN(c.nom); return m && (n === m || n.includes(m) || m.includes(n)); }) || null;
+}
+function viewContrat(id) {
+  const c = (DATA.contrats || []).find(x => x.id === id); if (!c) { location.hash = 'sites'; return; }
+  if (c.fiche) { location.hash = 'site/' + c.fiche; return; }
+  const up = DATA.planning.filter(p => !p.reunion && contratFor(p.lieu) === c && p.date >= iso(new Date())).sort((a, b) => a.date.localeCompare(b.date))[0];
+  shell(c.nom, `<div class="vhead"><h1>${esc(c.nom)}</h1>${c.ville ? `<div class="mut">${esc(c.ville)}</div>` : ''}</div>
+  ${up ? `<a class="next" href="#visite/${esc(up.id)}"><span>Prochaine visite</span><b>${esc(cap(longDate(parse(up.date))))} · ${esc(up.type || '')}</b></a>` : ''}
+  ${contratBox(c, {page: true})}
+  <p class="mut small" style="margin:12px 2px">Pas encore de fiche complète : à ta prochaine visite, dis à Claude ce que tu vois (accès, équipements, photos) et il la crée.</p>`, {back: true});
+}
 const vigBox = s => s.vigilance.length ? `<div class="box red"><h3>Points de vigilance</h3><ul>${s.vigilance.map(v => `<li><b>${esc(v[0])}</b> ${esc(v[1])}</li>`).join('')}</ul></div>` : '';
 
 // ---------- Visite ----------
@@ -189,7 +211,7 @@ function viewVisite(id) {
     ${(p.gammes || []).map((g, gi) => `<div class="eqblock"><b>${esc(g[0])}</b><span class="mut small">${esc(g[1])}</span><div class="cl">${g[2].map((o, oi) => `<label><input type="checkbox" data-op="${gi}.${oi}" ${gst.has(gi + '.' + oi) ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div></div>`).join('')}
     </section>` : '';
   const autres = p.autres && p.autres.length && !done ? `<section class="card"><h2>Autres bons ouverts sur ce site</h2>${p.autres.map(o => `<p class="small" style="margin:6px 0"><b>${esc(o[0])}</b><br>${esc(o[1])}</p>`).join('')}</section>` : '';
-  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="badge">${esc(p.type || 'Intervention')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${(() => { const lt = DATA.taches.filter(t => t.lieu === p.lieu && t.statut !== 'Fait'); return lt.length ? `<section class="card"><h2>Tâches en cours</h2>${lt.map(t => `<div class="trow"><b>${esc(t.titre)}</b></div>`).join('')}</section>` : ''; })()}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}${autres}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); bindOps(p); return; }
+  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="badge">${esc(p.type || 'Intervention')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${(() => { const lt = DATA.taches.filter(t => t.lieu === p.lieu && t.statut !== 'Fait'); return lt.length ? `<section class="card"><h2>Tâches en cours</h2>${lt.map(t => `<div class="trow"><b>${esc(t.titre)}</b></div>`).join('')}</section>` : ''; })()}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}${autres}${contratBox(contratFor(p.lieu))}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); bindOps(p); return; }
   const pts = visitPoints(p), st = new Set(LS.get('v.' + p.id, []));
   const last = DATA.interventions.filter(i => i.site === s.id).sort((a, b) => b.date.localeCompare(a.date))[0];
   const dkey = x => x.split('/').reverse().join('');
@@ -225,7 +247,8 @@ function viewSites() {
   <div class="stack" style="margin-top:12px">${list.map(s => { const n = openTasks(s.id).length; return `<a class="card site" href="#site/${esc(s.id)}">
     <div class="ic">${s.photo ? `<img data-ph="${esc(s.photo[0])}" data-t="1" alt="">` : esc(s.nom.replace(/^(Les |Le |La |L')/, '').charAt(0))}</div>
     <div><div class="n">${esc(s.nom)}</div><div class="mut small">${esc([s.ville, s.energie, s.frequence].filter(Boolean).join(' · ') || 'À compléter')}</div></div>
-    ${n ? `<span class="badge r">${n}</span>` : '<span class="chev">›</span>'}</a>`; }).join('') || '<div class="empty">Aucun site trouvé.</div>'}</div>`);
+    ${n ? `<span class="badge r">${n}</span>` : '<span class="chev">›</span>'}</a>`; }).join('') || '<div class="empty">Aucun site trouvé.</div>'}</div>
+  ${(() => { const o = (DATA.contrats || []).filter(c => !c.fiche && (!q || (c.nom + ' ' + c.ville).toLowerCase().includes(q))); return o.length ? `<h2 class="sect">Autres sites · contrat seulement</h2><div class="stack">${o.map(c => `<a class="card site small-site" href="#contrat/${esc(c.id)}"><div class="ic">${esc(c.nom.replace(/^(Les |Le |La |L')/, '').charAt(0))}</div><div><div class="n">${esc(c.nom)}</div><div class="mut small">${esc(c.lignes.map(l => l[0].split(' ')[0]).filter((x, i, a) => a.indexOf(x) === i).join(' · '))}</div></div><span class="chev">›</span></a>`).join('')}</div>` : ''; })()}`);
   const qi = $('#q'); qi.addEventListener('input', () => { LS.set('q', qi.value); const pos = qi.selectionStart; viewSites(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); });
 }
 function eqCard(e) {
@@ -259,7 +282,7 @@ function regBlock(r, i) {
 }
 function viewSite(id) {
   const s = site(id); if (!s) { location.hash = 'sites'; return; }
-  const open = LS.get('open.' + id, {});
+  const open = {};
   const todo = openTasks(id);
   const hist = DATA.interventions.filter(i => i.site === id).sort((a, b) => b.date.localeCompare(a.date));
   const nbEq = s.equipements.reduce((n, g) => n + g.items.length, 0);
@@ -274,10 +297,11 @@ function viewSite(id) {
   </div>
   <p class="lead">${esc(s.resume)}</p>
   ${nextLink}
+  ${contratBox(s.contrat)}
   ${accesBox(s)}
   ${vigBox(s)}
   <div class="accs">
-  ${sec('taches', 'Tâches en cours', todo.length, todo.map(t => `<div class="trow"><b>${esc(t.titre)}</b><div class="mut small">${esc(t.priorite || '')}${t.echeance ? ' · avant le ' + esc(frDate(t.echeance)) : ''}</div></div>`).join('') || '<p class="mut">Aucune tâche en cours.</p>', todo.length > 0)}
+  ${sec('taches', 'Tâches en cours', todo.length, todo.map(t => `<div class="trow"><b>${esc(t.titre)}</b><div class="mut small">${esc(t.priorite || '')}${t.echeance ? ' · avant le ' + esc(frDate(t.echeance)) : ''}</div></div>`).join('') || '<p class="mut">Aucune tâche en cours.</p>', false)}
   ${sec('schema', 'Schéma de principe', null, s.schema ? `<div class="fig">${s.schema}</div>${s.schemaNote ? `<p class="mut small">${esc(s.schemaNote)}</p>` : ''}` : '<p class="mut">Pas encore de schéma : envoie des photos de la chaufferie à Claude.</p>', false)}
   ${sec('eq', 'Équipements', nbEq, s.equipements.map(g => `<h3 class="sub">${esc(g.groupe)}</h3>${g.items.length ? `<div class="eqs">${g.items.map(eqCard).join('')}</div>` : '<p class="mut small none">Rien de noté</p>'}`).join('') + (s.remarque ? `<p class="mut small">${esc(s.remarque)}</p>` : ''), false)}
   ${sec('reg', 'Régulation et réglages', null, s.regulation.length ? s.regulation.map(regBlock).join('') : '<p class="mut">À compléter.</p>', false)}
@@ -286,10 +310,15 @@ function viewSite(id) {
   ${sec('contacts', 'Contacts', null, s.contacts.length ? s.contacts.map(c => `<div class="rl"><span>${esc(c[0])}</span><span>${esc(c[1])}${c[2] ? `<br><a href="tel:${esc(c[2].replace(/\s/g, ''))}"><b>${esc(c[2])}</b></a>` : ''}</span></div>`).join('') : '<p class="mut">À compléter.</p>', false)}
   ${s.aCompleter && s.aCompleter.length ? sec('todo', 'Reste à compléter', s.aCompleter.length, `<ul>${s.aCompleter.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`, false) : ''}
   </div>`, {back: true});
-  app.querySelectorAll('details.acc').forEach(d => d.addEventListener('toggle', () => {
-    const o = LS.get('open.' + id, {}); o[d.dataset.k] = d.open; LS.set('open.' + id, o);
-    if (d.open) { hydrate(d); const top = d.getBoundingClientRect().top; if (top < 56 || top > innerHeight * .55) window.scrollBy({top: top - 64, behavior: 'smooth'}); }
-  }));
+  app.querySelectorAll('details.acc').forEach(d => {
+    let user = false;
+    d.querySelector('summary').addEventListener('click', () => { user = true; });
+    d.addEventListener('toggle', () => {
+      if (d.open) { hydrate(d); if (user) { const top = d.getBoundingClientRect().top; if (top < 56) window.scrollBy({top: top - 64, behavior: 'smooth'}); } }
+      user = false;
+    });
+  });
+  window.scrollTo(0, 0); requestAnimationFrame(() => window.scrollTo(0, 0));
   app.querySelectorAll('[data-showparams]').forEach(b => b.onclick = () => { const box = app.querySelector(`[data-params="${b.dataset.showparams}"]`); box.hidden = !box.hidden; b.textContent = box.hidden ? b.textContent.replace('Masquer', 'Afficher') : b.textContent.replace('Afficher', 'Masquer'); });
   app.querySelectorAll('[data-pfilter]').forEach(f => f.oninput = () => { app.querySelector(`[data-plist="${f.dataset.pfilter}"]`).innerHTML = paramList(s.regulation[f.dataset.pfilter].params, f.value); });
 }
@@ -313,6 +342,7 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith('site/')) viewSite(h.slice(5));
   else if (h.startsWith('visite/')) viewVisite(h.slice(7));
+  else if (h.startsWith('contrat/')) viewContrat(h.slice(8));
   else if (h === 'sites') viewSites();
   else if (h === 'taches') viewTasks();
   else viewPlanning();
