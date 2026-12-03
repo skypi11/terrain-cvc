@@ -78,7 +78,7 @@ function itemsOn(day) {
 const TYPE_CLS = {'Préventif':'t-mens', 'Visite mensuelle':'t-mens', 'Visite':'t-mens', 'Ronde':'t-mens', 'Curatif':'t-dep', 'Dépannage':'t-dep', 'Travaux':'t-prev', 'Divers':'t-div'};
 function isDone(p) {
   if (p.reunion) return false;
-  if (p.statut === 'Clôturé') return true;
+  if (p.statut === 'Clôturé' || p.statut === 'Fait, bon à remplir') return true;
   if (p.statut === 'Ouvert') return false;
   return p.date < iso(new Date());
 }
@@ -120,13 +120,13 @@ function visitCard(p) {
   if (p.reunion) return `<div class="vis reu"><div class="h">${esc(p.debut)}<small>${esc(p.fin)}</small></div><div><b>${esc(p.titre)}</b><div class="mut small">Rien d'autre sur ce créneau</div></div></div>`;
   const s = site(p.site) || {};
   const done = isDone(p);
-  const pts = visitPoints(p).length, st = LS.get('v.' + p.id, []).length;
+  const pts = visitPoints(p).length + (p.gammes || []).reduce((n, g) => n + g[2].length, 0), st = LS.get('v.' + p.id, []).length + LS.get('g.' + p.id, []).length;
   return `<a class="vis ${TYPE_CLS[p.type] || ''}${done ? ' done' : ''}" href="#visite/${esc(p.id)}">
     <div class="h">${esc(p.debut || '—')}${p.fin ? `<small>${esc(p.fin)}</small>` : ''}</div>
     <div><b>${esc(s.nom || p.lieu || p.titre || 'Intervention')}</b>
       <div class="small">${esc(p.type || '')}${p.titre && (s.nom || p.lieu) ? ' · ' + esc(p.titre) : ''}</div>
       <div class="mut small">${esc([s.ville || p.ville, p.duree, p.ref ? 'Twimm ' + p.ref : ''].filter(Boolean).join(' · '))}</div></div>
-    ${done ? '<span class="badge ok">Fait ✓</span>' : (p.statut === 'Ouvert' && p.date < iso(new Date())) ? '<span class="badge r">Pas clôturé</span>' : pts ? `<span class="badge${st === pts ? ' ok' : ''}">${st}/${pts}</span>` : '<span class="chev">›</span>'}</a>`;
+    ${p.statut === 'Fait, bon à remplir' ? '<span class="badge r">Bon à remplir</span>' : done ? '<span class="badge ok">Fait ✓</span>' : (p.statut === 'Ouvert' && p.date < iso(new Date())) ? '<span class="badge r">Pas clôturé</span>' : pts ? `<span class="badge${st === pts ? ' ok' : ''}">${st}/${pts}</span>` : '<span class="chev">›</span>'}</a>`;
 }
 function viewPlanning() {
   const mode = LS.get('pv', 'jour');
@@ -181,9 +181,15 @@ function viewVisite(id) {
   const when = `${cap(longDate(parse(p.date)))}${p.debut ? ' · ' + p.debut + (p.fin ? '–' + p.fin : '') : ''}${p.ref ? ' · Twimm ' + p.ref : ''}`;
   const done = isDone(p);
   const late = !done && p.statut === 'Ouvert' && p.date < iso(new Date());
-  const doneBox = late ? `<div class="box red"><b>Bon encore ouvert dans Twimm</b><p class="small" style="margin:4px 0 0">La date est passée mais l'intervention n'est pas clôturée.</p></div>` : done ? `<div class="donebox"><b>Intervention faite ✓</b>${p.cr ? `<p class="small" style="margin:6px 0 0">${esc(p.cr)}</p>` : '<p class="small mut" style="margin:4px 0 0">Clôturée dans Twimm.</p>'}</div>` : '';
-  const twimm = (p.objet || (p.gammes && p.gammes.length)) ? `<section class="card"><h2>Ce que dit le bon Twimm</h2>${p.objet ? `<p style="margin:0 0 8px">${esc(p.objet)}</p>` : ''}${p.gammes && p.gammes.length ? `<div class="gam">${p.gammes.map(g => `<div><b>${esc(g[0])}</b><span>${esc(g[1])}</span></div>`).join('')}</div>` : ''}${p.autres && p.autres.length ? `<h3 class="sub">Autres bons ouverts sur ce site</h3>${p.autres.map(o => `<p class="small" style="margin:4px 0"><b>${esc(o[0])}</b> · ${esc(o[1])}</p>`).join('')}` : ''}</section>` : '';
-  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="badge">${esc(p.type || 'Intervention')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); return; }
+  const doneBox = p.statut === 'Fait, bon à remplir' ? `<div class="box red"><b>Intervention faite, bon Twimm pas encore rempli</b><p class="small" style="margin:4px 0 0">Dicte à Claude ce que tu as fait : il remplit le bon avec toi.</p></div>` : late ? `<div class="box red"><b>Bon encore ouvert dans Twimm</b><p class="small" style="margin:4px 0 0">La date est passée mais l'intervention n'est pas clôturée.</p></div>` : done ? `<div class="donebox"><b>Intervention faite ✓</b>${p.cr ? `<p class="small" style="margin:6px 0 0">${esc(p.cr)}</p>` : '<p class="small mut" style="margin:4px 0 0">Clôturée dans Twimm.</p>'}</div>` : '';
+  const gst = new Set(LS.get('g.' + p.id, []));
+  const nOps = (p.gammes || []).reduce((n, g) => n + g[2].length, 0);
+  const twimm = (p.objet || nOps) ? `<section class="card"><div class="sec-h"><h2>À faire selon le bon Twimm</h2>${nOps ? `<span class="badge${gst.size === nOps ? ' ok' : ''}" data-gcount>${gst.size}/${nOps}</span>` : ''}</div>
+    ${p.objet ? `<p style="margin:4px 0 8px">${esc(p.objet)}</p>` : ''}
+    ${(p.gammes || []).map((g, gi) => `<div class="eqblock"><b>${esc(g[0])}</b><span class="mut small">${esc(g[1])}</span><div class="cl">${g[2].map((o, oi) => `<label><input type="checkbox" data-op="${gi}.${oi}" ${gst.has(gi + '.' + oi) ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div></div>`).join('')}
+    </section>` : '';
+  const autres = p.autres && p.autres.length && !done ? `<section class="card"><h2>Autres bons ouverts sur ce site</h2>${p.autres.map(o => `<p class="small" style="margin:6px 0"><b>${esc(o[0])}</b><br>${esc(o[1])}</p>`).join('')}</section>` : '';
+  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="badge">${esc(p.type || 'Intervention')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${(() => { const lt = DATA.taches.filter(t => t.lieu === p.lieu && t.statut !== 'Fait'); return lt.length ? `<section class="card"><h2>Tâches en cours</h2>${lt.map(t => `<div class="trow"><b>${esc(t.titre)}</b></div>`).join('')}</section>` : ''; })()}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}${autres}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); bindOps(p); return; }
   const pts = visitPoints(p), st = new Set(LS.get('v.' + p.id, []));
   const last = DATA.interventions.filter(i => i.site === s.id).sort((a, b) => b.date.localeCompare(a.date))[0];
   const dkey = x => x.split('/').reverse().join('');
@@ -195,13 +201,20 @@ function viewVisite(id) {
   ${accesBox(s)}
   ${vigBox(s)}
   ${twimm}
-  <section class="card"><div class="sec-h"><h2>À faire sur place</h2><span class="badge${st.size === pts.length && pts.length ? ' ok' : ''}">${st.size}/${pts.length}</span></div>
+  <section class="card"><div class="sec-h"><h2>${twimm ? 'Points propres au site' : 'À faire sur place'}</h2><span class="badge${st.size === pts.length && pts.length ? ' ok' : ''}">${st.size}/${pts.length}</span></div>
     <div class="cl">${pts.map((x, i) => `<label><input type="checkbox" data-pt="${i}" ${st.has(i) ? 'checked' : ''}><span>${esc(x.t)}${x.tache ? ' <em class="tag">tâche en cours</em>' : ''}</span></label>`).join('') || '<p class="mut">Rien de noté pour ce type de visite.</p>'}</div>
     <p class="mut small" style="margin:10px 0 0">Après la visite, dicte à Claude ce que tu as fait : il te rend le compte rendu Twimm et met la fiche à jour.</p></section>
+  ${autres}
   ${rel ? `<section class="card"><h2>Derniers relevés</h2><div class="kvs">${rel}</div></section>` : ''}
   ${last ? `<section class="card"><h2>Dernier passage</h2><p class="small"><b>${esc(frDate(last.date))}</b> · ${esc(last.type)}${last.titre !== last.type ? ' : ' + esc(last.titre) : ''}</p><p class="small" style="margin:4px 0 0">${esc(last.cr)}</p></section>` : ''}
   <a class="btn wide" href="#site/${esc(s.id)}">Fiche complète du site ›</a>`, {back: true});
+  bindOps(p);
   app.querySelectorAll('[data-pt]').forEach(b => b.onchange = () => { const x = new Set(LS.get('v.' + p.id, [])); b.checked ? x.add(+b.dataset.pt) : x.delete(+b.dataset.pt); LS.set('v.' + p.id, [...x]); const bd = app.querySelector('.sec-h .badge'); bd.textContent = `${x.size}/${pts.length}`; bd.classList.toggle('ok', x.size === pts.length); });
+}
+
+function bindOps(p) {
+  const all = app.querySelectorAll('[data-op]');
+  all.forEach(b => b.onchange = () => { const x = new Set(LS.get('g.' + p.id, [])); b.checked ? x.add(b.dataset.op) : x.delete(b.dataset.op); LS.set('g.' + p.id, [...x]); const bd = app.querySelector('[data-gcount]'); if (bd) { bd.textContent = `${x.size}/${all.length}`; bd.classList.toggle('ok', x.size === all.length); } });
 }
 
 // ---------- Sites ----------
@@ -286,8 +299,10 @@ function viewTasks() {
   const f = LS.get('tf', 'todo');
   const tasks = DATA.taches.filter(t => f === 'done' ? t.statut === 'Fait' : t.statut !== 'Fait');
   const by = DATA.sites.map(s => [s, tasks.filter(t => t.site === s.id)]).filter(x => x[1].length);
+  const lieux = [...new Set(tasks.filter(t => !site(t.site)).map(t => t.lieu || 'Autres'))].map(l => [{nom: l, id: ''}, tasks.filter(t => !site(t.site) && (t.lieu || 'Autres') === l)]);
+  by.push(...lieux);
   shell('Tâches', `<div class="seg" style="margin-bottom:12px">${[['todo','À faire'],['done','Faites']].map(([k,l]) => `<button data-tf="${k}" class="${f===k?'on':''}">${l}</button>`).join('')}</div>
-  ${by.map(([s, ts]) => `<h2 class="dayt"><a href="#site/${esc(s.id)}">${esc(s.nom)} ›</a></h2><div class="card">${ts.map(t => `<div class="trow"><b>${esc(t.titre)}</b><div class="mut small">${esc(t.priorite || '')}${t.echeance ? ' · avant le ' + esc(frDate(t.echeance)) : ''}${t.statut === 'En cours' ? ' · en cours' : ''}</div></div>`).join('')}</div>`).join('') || '<div class="empty">Aucune tâche.</div>'}
+  ${by.map(([s, ts]) => `<h2 class="dayt">${s.id ? `<a href="#site/${esc(s.id)}">${esc(s.nom)} ›</a>` : esc(s.nom)}</h2><div class="card">${ts.map(t => `<div class="trow"><b>${esc(t.titre)}</b><div class="mut small">${esc(t.priorite || '')}${t.echeance ? ' · avant le ' + esc(frDate(t.echeance)) : ''}${t.statut === 'En cours' ? ' · en cours' : ''}</div></div>`).join('')}</div>`).join('') || '<div class="empty">Aucune tâche.</div>'}
   <p class="mut small" style="margin:14px 2px">Pour ajouter, terminer ou modifier une tâche, dis-le à Claude.</p>`);
   app.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => { LS.set('tf', b.dataset.tf); viewTasks(); });
 }
