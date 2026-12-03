@@ -171,12 +171,13 @@ function viewPlanning() {
 function accesBox(s) {
   return `<div class="box blue">${s.acces.map(a => `<div class="row"><b>${esc(a.k)}</b><span>${a.code ? `<span class="code">${esc(a.code)}</span>${a.v ? '<br>' : ''}` : ''}${a.v ? esc(a.v) : (a.code ? '' : '<span class="vide">À compléter</span>')}${a.ph ? `<br><button type="button" class="ph-in" data-full="${esc(a.ph)}" data-cap="${esc(a.k)}"><img data-ph="${esc(a.ph)}" data-t="1" alt=""></button>` : ''}</span></div>`).join('')}</div>`;
 }
-function contratBox(c, opts = {}) {
+const PER_CLS = l => /analyse|ronde|surveil/i.test(l) ? 'px' : /mensuel/i.test(l) ? 'pm' : /relev/i.test(l) ? 'pr' : /trimestr/i.test(l) ? 'pt' : /semestr/i.test(l) ? 'ps' : /annuel/i.test(l) ? 'pa' : 'px';
+function contratBox(c) {
   if (!c) return '';
-  return `<div class="box contrat"><h3>Ce que comprend le contrat</h3>
-  ${c.notes && c.notes.length ? `<p class="cnote">${c.notes.map(esc).join('<br>')}</p>` : ''}
-  ${c.lignes.map(l => `<div class="cl"><b>${esc(l[0])}</b><span>${l[1].map(esc).join(' · ')}</span></div>`).join('')}
-  <p class="mut small">${esc(c.source)}.${c.fiche && !opts.page ? '' : ''}</p></div>`;
+  return `<section class="card ctr"><div class="sec-h"><h2>Contrat</h2><span class="mut small">visites prévues</span></div>
+  ${c.notes && c.notes.length ? c.notes.map(n => `<div class="ctr-note">${esc(n)}</div>`).join('') : ''}
+  ${c.lignes.map(l => `<div class="ctr-l"><span class="per ${PER_CLS(l[0])}">${esc(l[0])}</span><div class="eqt">${l[1].map(e => `<span>${esc(e)}</span>`).join('')}</div></div>`).join('')}
+  <p class="mut small ctr-src">${esc(c.source)}.</p></section>`;
 }
 const normN = n => (n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)|crous|residence|sdc|lycee|ccas toulon|chaud|^\W+/g, ' ').replace(/\b(les|le|la|l|de|du|des)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 function contratFor(name) {
@@ -195,6 +196,26 @@ function viewContrat(id) {
 const vigBox = s => s.vigilance.length ? `<div class="box red"><h3>Points de vigilance</h3><ul>${s.vigilance.map(v => `<li><b>${esc(v[0])}</b> ${esc(v[1])}</li>`).join('')}</ul></div>` : '';
 
 // ---------- Visite ----------
+const EQI = {
+  feu: '<path d="M12 3c1 3 4 4.5 4 8.5A4 4 0 0 1 8 11.5c0-1.5.6-2.6 1.5-3.5 0 1.5.8 2.5 2 2.5C11 8 11 5.5 12 3Z"/><path d="M9.5 17.5h5"/>',
+  eau: '<path d="M12 3.5c3 4 5.5 6.8 5.5 10a5.5 5.5 0 0 1-11 0c0-3.2 2.5-6 5.5-10Z"/>',
+  sel: '<rect x="6" y="4" width="12" height="16" rx="3"/><path d="M9 9h6M9 13h6"/>',
+  elec: '<path d="M13 3 6 13.5h5L10 21l7-10.5h-5z"/>',
+  air: '<path d="M4 9h11a3 3 0 1 0-3-3"/><path d="M4 14h15a3 3 0 1 1-3 3"/>',
+  fum: '<path d="M8 21V9h8v12"/><path d="M10 5c0-1 1-1.5 1-2.5M14 6c0-1 1-1.5 1-2.5"/>',
+  pac: '<rect x="3.5" y="6" width="17" height="12" rx="2"/><circle cx="10" cy="12" r="3.2"/><path d="M16 9.5h2M16 12h2M16 14.5h2"/>',
+  oeil: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
+  outil: '<path d="M14.5 4.5a4 4 0 0 0-5 5L4 15l3 3 5.5-5.5a4 4 0 0 0 5-5L15 10l-2-2z"/>'
+};
+function eqIcon(n) {
+  n = (n || '').toLowerCase();
+  const k = /chaufferie|chaudi|bruleur|brûleur/.test(n) ? 'feu' : /conduit|fum/.test(n) ? 'fum' : /ecs|eau chaude|ballon/.test(n) ? 'eau'
+    : /adouc|filmog|chlor|traitement|désemb|desemb/.test(n) ? 'sel' : /armoire|élec|elec|régul/.test(n) ? 'elec'
+    : /cta|vmc|extract|caisson|tourelle|ventil/.test(n) ? 'air' : /pac|split|clim/.test(n) ? 'pac' : /surveil|ronde/.test(n) ? 'oeil' : 'outil';
+  return `<span class="eqi i-${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${EQI[k]}</svg></span>`;
+}
+const perOf = g => (/mensuel/i.test(g) ? 'Mensuel' : /trimestr/i.test(g) ? 'Trimestriel' : /semestr/i.test(g) ? 'Semestriel' : /annuel/i.test(g) ? 'Annuel' : /relev/i.test(g) ? 'Relevé' : '');
+const chk = (attr, on, txt) => `<label class="ck"><input type="checkbox" ${attr} ${on ? 'checked' : ''}><i></i><span>${txt}</span></label>`;
 function viewVisite(id) {
   let p = DATA.planning.find(x => x.id === id);
   if (!p && id.startsWith('site:')) { const s = site(id.slice(5)); if (s) p = {id, site: s.id, type: ((s.visites || [])[0] || {}).type || 'Visite', date: iso(new Date())}; }
@@ -206,9 +227,12 @@ function viewVisite(id) {
   const doneBox = p.statut === 'Fait, bon à remplir' ? `<div class="box red"><b>Intervention faite, bon Twimm pas encore rempli</b><p class="small" style="margin:4px 0 0">Dicte à Claude ce que tu as fait : il remplit le bon avec toi.</p></div>` : late ? `<div class="box red"><b>Bon encore ouvert dans Twimm</b><p class="small" style="margin:4px 0 0">La date est passée mais l'intervention n'est pas clôturée.</p></div>` : done ? `<div class="donebox"><b>Intervention faite ✓</b>${p.cr ? `<p class="small" style="margin:6px 0 0">${esc(p.cr)}</p>` : '<p class="small mut" style="margin:4px 0 0">Clôturée dans Twimm.</p>'}</div>` : '';
   const gst = new Set(LS.get('g.' + p.id, []));
   const nOps = (p.gammes || []).reduce((n, g) => n + g[2].length, 0);
-  const twimm = (p.objet || nOps) ? `<section class="card"><div class="sec-h"><h2>À faire selon le bon Twimm</h2>${nOps ? `<span class="badge${gst.size === nOps ? ' ok' : ''}" data-gcount>${gst.size}/${nOps}</span>` : ''}</div>
-    ${p.objet ? `<p style="margin:4px 0 8px">${esc(p.objet)}</p>` : ''}
-    ${(p.gammes || []).map((g, gi) => `<div class="eqblock"><b>${esc(g[0])}</b><span class="mut small">${esc(g[1])}</span><div class="cl">${g[2].map((o, oi) => `<label><input type="checkbox" data-op="${gi}.${oi}" ${gst.has(gi + '.' + oi) ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div></div>`).join('')}
+  const twimm = (p.objet || nOps) ? `<section class="todo"><div class="todo-h"><h2>À faire selon le bon Twimm</h2>${nOps ? `<span class="cnt${gst.size === nOps ? ' ok' : ''}" data-gcount>${gst.size}/${nOps}</span>` : ''}</div>
+    ${nOps ? `<div class="prog"><i data-gbar style="width:${Math.round(100 * gst.size / nOps)}%"></i></div>` : ''}
+    ${p.objet ? `<p class="obj">${esc(p.objet)}</p>` : ''}
+    ${(p.gammes || []).map((g, gi) => { const n = g[2].length, k = g[2].filter((o, oi) => gst.has(gi + '.' + oi)).length, per = perOf(g[1]);
+      return `<div class="eqc${n && k === n ? ' full' : ''}" data-eqc="${gi}"><div class="eqc-h">${eqIcon(g[0] + ' ' + g[1])}<div class="eqc-t"><b>${esc(g[0])}</b><span>${per ? `<em class="per ${PER_CLS(per)}">${per}</em>` : ''}${esc(g[1].replace(/^Visite (mensuelle|trimestrielle|semestrielle|annuelle)\s*/i, '') || g[1])}</span></div><span class="eqc-n" data-eqn="${gi}">${k}/${n}</span></div>
+      <div class="cks">${g[2].map((o, oi) => chk(`data-op="${gi}.${oi}"`, gst.has(gi + '.' + oi), esc(o))).join('')}</div></div>`; }).join('')}
     </section>` : '';
   const autres = p.autres && p.autres.length && !done ? `<section class="card"><h2>Autres bons ouverts sur ce site</h2>${p.autres.map(o => `<p class="small" style="margin:6px 0"><b>${esc(o[0])}</b><br>${esc(o[1])}</p>`).join('')}</section>` : '';
   if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="badge">${esc(p.type || 'Intervention')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${(() => { const lt = DATA.taches.filter(t => t.lieu === p.lieu && t.statut !== 'Fait'); return lt.length ? `<section class="card"><h2>Tâches en cours</h2>${lt.map(t => `<div class="trow"><b>${esc(t.titre)}</b></div>`).join('')}</section>` : ''; })()}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}${autres}${contratBox(contratFor(p.lieu))}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); bindOps(p); return; }
@@ -223,20 +247,26 @@ function viewVisite(id) {
   ${accesBox(s)}
   ${vigBox(s)}
   ${twimm}
-  <section class="card"><div class="sec-h"><h2>${twimm ? 'Points propres au site' : 'À faire sur place'}</h2><span class="badge${st.size === pts.length && pts.length ? ' ok' : ''}">${st.size}/${pts.length}</span></div>
-    <div class="cl">${pts.map((x, i) => `<label><input type="checkbox" data-pt="${i}" ${st.has(i) ? 'checked' : ''}><span>${esc(x.t)}${x.tache ? ' <em class="tag">tâche en cours</em>' : ''}</span></label>`).join('') || '<p class="mut">Rien de noté pour ce type de visite.</p>'}</div>
+  <section class="card"><div class="sec-h"><h2>${twimm ? 'Points propres au site' : 'À faire sur place'}</h2><span data-pcount class="badge${st.size === pts.length && pts.length ? ' ok' : ''}">${st.size}/${pts.length}</span></div>
+    <div class="cks">${pts.map((x, i) => chk(`data-pt="${i}"`, st.has(i), esc(x.t) + (x.tache ? ' <em class="tag">tâche en cours</em>' : ''))).join('') || '<p class="mut">Rien de noté pour ce type de visite.</p>'}</div>
     <p class="mut small" style="margin:10px 0 0">Après la visite, dicte à Claude ce que tu as fait : il te rend le compte rendu Twimm et met la fiche à jour.</p></section>
   ${autres}
   ${rel ? `<section class="card"><h2>Derniers relevés</h2><div class="kvs">${rel}</div></section>` : ''}
   ${last ? `<section class="card"><h2>Dernier passage</h2><p class="small"><b>${esc(frDate(last.date))}</b> · ${esc(last.type)}${last.titre !== last.type ? ' : ' + esc(last.titre) : ''}</p><p class="small" style="margin:4px 0 0">${esc(last.cr)}</p></section>` : ''}
   <a class="btn wide" href="#site/${esc(s.id)}">Fiche complète du site ›</a>`, {back: true});
   bindOps(p);
-  app.querySelectorAll('[data-pt]').forEach(b => b.onchange = () => { const x = new Set(LS.get('v.' + p.id, [])); b.checked ? x.add(+b.dataset.pt) : x.delete(+b.dataset.pt); LS.set('v.' + p.id, [...x]); const bd = app.querySelector('.sec-h .badge'); bd.textContent = `${x.size}/${pts.length}`; bd.classList.toggle('ok', x.size === pts.length); });
+  app.querySelectorAll('[data-pt]').forEach(b => b.onchange = () => { const x = new Set(LS.get('v.' + p.id, [])); b.checked ? x.add(+b.dataset.pt) : x.delete(+b.dataset.pt); LS.set('v.' + p.id, [...x]); const bd = app.querySelector('[data-pcount]'); bd.textContent = `${x.size}/${pts.length}`; bd.classList.toggle('ok', x.size === pts.length); });
 }
 
 function bindOps(p) {
   const all = app.querySelectorAll('[data-op]');
-  all.forEach(b => b.onchange = () => { const x = new Set(LS.get('g.' + p.id, [])); b.checked ? x.add(b.dataset.op) : x.delete(b.dataset.op); LS.set('g.' + p.id, [...x]); const bd = app.querySelector('[data-gcount]'); if (bd) { bd.textContent = `${x.size}/${all.length}`; bd.classList.toggle('ok', x.size === all.length); } });
+  all.forEach(b => b.onchange = () => {
+    const x = new Set(LS.get('g.' + p.id, [])); b.checked ? x.add(b.dataset.op) : x.delete(b.dataset.op); LS.set('g.' + p.id, [...x]);
+    const bd = app.querySelector('[data-gcount]'); if (bd) { bd.textContent = `${x.size}/${all.length}`; bd.classList.toggle('ok', x.size === all.length); }
+    const bar = app.querySelector('[data-gbar]'); if (bar) bar.style.width = Math.round(100 * x.size / all.length) + '%';
+    const gi = b.dataset.op.split('.')[0], box = app.querySelector(`[data-eqc="${gi}"]`);
+    if (box) { const bs = box.querySelectorAll('[data-op]'), k = [...bs].filter(i => i.checked).length; box.querySelector('[data-eqn]').textContent = `${k}/${bs.length}`; box.classList.toggle('full', k === bs.length); }
+  });
 }
 
 // ---------- Sites ----------
@@ -297,9 +327,9 @@ function viewSite(id) {
   </div>
   <p class="lead">${esc(s.resume)}</p>
   ${nextLink}
-  ${contratBox(s.contrat)}
   ${accesBox(s)}
   ${vigBox(s)}
+  ${contratBox(s.contrat)}
   <div class="accs">
   ${sec('taches', 'Tâches en cours', todo.length, todo.map(t => `<div class="trow"><b>${esc(t.titre)}</b><div class="mut small">${esc(t.priorite || '')}${t.echeance ? ' · avant le ' + esc(frDate(t.echeance)) : ''}</div></div>`).join('') || '<p class="mut">Aucune tâche en cours.</p>', false)}
   ${sec('schema', 'Schéma de principe', null, s.schema ? `<div class="fig">${s.schema}</div>${s.schemaNote ? `<p class="mut small">${esc(s.schemaNote)}</p>` : ''}` : '<p class="mut">Pas encore de schéma : envoie des photos de la chaufferie à Claude.</p>', false)}
