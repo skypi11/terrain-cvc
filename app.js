@@ -117,6 +117,13 @@ function shell(title, body, opts = {}) {
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
 
 // ---------- Planning ----------
+function visitPers(p) {
+  const txt = (p.gammes || []).map(g => g[1]).concat(p.perio || [], [p.objet || '', p.titre || '']);
+  const out = [];
+  [['Annuel', /annuel/i], ['Semestriel', /semestr/i], ['Trimestriel', /trimestr/i], ['Mensuel', /mensuel/i], ['Relevé', /relev/i], ['Ronde', /ronde|surveillance/i]]
+    .forEach(([l, re]) => { if (txt.some(t => re.test(t))) out.push(l); });
+  return out;
+}
 function visitCard(p) {
   if (p.reunion) return `<div class="vis reu"><div class="h">${esc(p.debut)}<small>${esc(p.fin)}</small></div><div><b>${esc(p.titre)}</b><div class="mut small">Rien d'autre sur ce créneau</div></div></div>`;
   const s = site(p.site) || {};
@@ -125,7 +132,7 @@ function visitCard(p) {
   return `<a class="vis ${TYPE_CLS[p.type] || ''}${done ? ' done' : ''}" href="#visite/${esc(p.id)}">
     <div class="h">${esc(p.debut || '—')}${p.fin ? `<small>${esc(p.fin)}</small>` : ''}</div>
     <div><b>${esc(s.nom || p.lieu || p.titre || 'Intervention')}</b>
-      <div class="small">${esc(p.type || '')}${p.titre && (s.nom || p.lieu) ? ' · ' + esc(p.titre) : ''}</div>
+      <div class="small vtype">${esc(p.type || '')}${visitPers(p).map(l => `<em class="per ${PER_CLS(l)}">${l}</em>`).join('')}${p.titre && (s.nom || p.lieu) ? ' · ' + esc(p.titre) : ''}</div>
       <div class="mut small">${esc([s.ville || p.ville, p.duree, p.ref ? 'Twimm ' + p.ref : ''].filter(Boolean).join(' · '))}</div></div>
     ${p.statut === 'Fait, bon à remplir' ? '<span class="badge r">Bon à remplir</span>' : done ? '<span class="badge ok">Fait ✓</span>' : (p.statut === 'Ouvert' && p.date < iso(new Date())) ? '<span class="badge r">Pas clôturé</span>' : pts ? `<span class="badge${st === pts ? ' ok' : ''}">${st}/${pts}</span>` : '<span class="chev">›</span>'}</a>`;
 }
@@ -171,7 +178,7 @@ function viewPlanning() {
 function accesBox(s) {
   return `<div class="box blue">${s.acces.map(a => `<div class="row"><b>${esc(a.k)}</b><span>${a.code ? `<span class="code">${esc(a.code)}</span>${a.v ? '<br>' : ''}` : ''}${a.v ? esc(a.v) : (a.code ? '' : '<span class="vide">À compléter</span>')}${a.ph ? `<br><button type="button" class="ph-in" data-full="${esc(a.ph)}" data-cap="${esc(a.k)}"><img data-ph="${esc(a.ph)}" data-t="1" alt=""></button>` : ''}</span></div>`).join('')}</div>`;
 }
-const PER_CLS = l => /analyse|ronde|surveil/i.test(l) ? 'px' : /mensuel/i.test(l) ? 'pm' : /relev/i.test(l) ? 'pr' : /trimestr/i.test(l) ? 'pt' : /semestr/i.test(l) ? 'ps' : /annuel/i.test(l) ? 'pa' : 'px';
+const PER_CLS = l => /ronde|surveil/i.test(l) ? 'pro' : /analyse/i.test(l) ? 'px' : /mensuel/i.test(l) ? 'pm' : /relev/i.test(l) ? 'pr' : /trimestr/i.test(l) ? 'pt' : /semestr/i.test(l) ? 'ps' : /annuel/i.test(l) ? 'pa' : 'px';
 function contratBox(c) {
   if (!c) return '';
   return `<section class="card ctr"><div class="sec-h"><h2>Contrat</h2><span class="mut small">visites prévues</span></div>
@@ -235,13 +242,13 @@ function viewVisite(id) {
       <div class="cks">${g[2].map((o, oi) => chk(`data-op="${gi}.${oi}"`, gst.has(gi + '.' + oi), esc(o))).join('')}</div></div>`; }).join('')}
     </section>` : '';
   const autres = p.autres && p.autres.length && !done ? `<section class="card"><h2>Autres bons ouverts sur ce site</h2>${p.autres.map(o => `<p class="small" style="margin:6px 0"><b>${esc(o[0])}</b><br>${esc(o[1])}</p>`).join('')}</section>` : '';
-  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="badge">${esc(p.type || 'Intervention')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${(() => { const lt = DATA.taches.filter(t => t.lieu === p.lieu && t.statut !== 'Fait'); return lt.length ? `<section class="card"><h2>Tâches en cours</h2>${lt.map(t => `<div class="trow"><b>${esc(t.titre)}</b></div>`).join('')}</section>` : ''; })()}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}${autres}${contratBox(contratFor(p.lieu))}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); bindOps(p); return; }
+  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="vtype"><span class="badge">${esc(p.type || 'Intervention')}</span>${visitPers(p).map(l => `<em class="per ${PER_CLS(l)}">${l}</em>`).join('')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${(() => { const lt = DATA.taches.filter(t => t.lieu === p.lieu && t.statut !== 'Fait'); return lt.length ? `<section class="card"><h2>Tâches en cours</h2>${lt.map(t => `<div class="trow"><b>${esc(t.titre)}</b></div>`).join('')}</section>` : ''; })()}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}${autres}${contratBox(contratFor(p.lieu))}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); bindOps(p); return; }
   const pts = visitPoints(p), st = new Set(LS.get('v.' + p.id, []));
   const last = DATA.interventions.filter(i => i.site === s.id).sort((a, b) => b.date.localeCompare(a.date))[0];
   const dkey = x => x.split('/').reverse().join('');
   const rel = s.releves.map(r => { const l = r.lignes.slice().sort((x, y) => dkey(y[0]).localeCompare(dkey(x[0])))[0]; return l ? `<div class="kv"><span>${esc(r.titre)}</span><b>${esc(l[2])}</b><small>${esc(l[1] !== 'Index' ? l[1] + ' · ' : '')}${esc(l[0])}</small></div>` : ''; }).join('');
   shell(s.nom, `
-  <div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="badge">${esc(p.type)}</span><h1>${esc(s.nom)}</h1>
+  <div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="vtype"><span class="badge">${esc(p.type)}</span>${visitPers(p).map(l => `<em class="per ${PER_CLS(l)}">${l}</em>`).join('')}</span><h1>${esc(s.nom)}</h1>
     <div class="mut">${esc(when)}</div>${p.titre ? `<p>${esc(p.titre)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>
   ${doneBox}
   ${accesBox(s)}
