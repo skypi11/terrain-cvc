@@ -198,7 +198,7 @@ function viewContrat(id) {
   shell(c.nom, `<div class="vhead"><h1>${esc(c.nom)}</h1>${c.ville ? `<div class="mut">${esc(c.ville)}</div>` : ''}</div>
   ${up ? `<a class="next" href="#visite/${esc(up.id)}"><span>Prochaine visite</span><b>${esc(cap(longDate(parse(up.date))))} · ${esc(up.type || '')}</b></a>` : ''}
   ${contratBox(c, {page: true})}
-  ${histBlock((DATA.historique || {})[c.id] || [])}
+  ${histBlock(histMerged(c.id))}
   ${(() => { const m = mesuresBlock(c.id); return m ? `<section class="card"><h2>Mesures</h2><div class="msrs">${m}</div></section>` : ''; })()}
   <p class="mut small" style="margin:12px 2px">Pas encore de fiche complète : à ta prochaine visite, dis à Claude ce que tu vois (accès, équipements, photos) et il la crée.</p>`, {back: true});
 }
@@ -409,12 +409,20 @@ function mesuresBlock(sk) {
   return out.join('');
 }
 
-function histFor(p) { const sk = siteKey(p); return ((DATA.historique || {})[sk] || []).filter(h => h.r !== p.ref); }
+function histMerged(sk) {
+  const tw = ((DATA.historique || {})[sk] || []).map(h => Object.assign({}, h));
+  (DATA.interventions || []).filter(i => i.site === sk).forEach(i => {
+    const same = tw.find(h => h.d === i.date && !h.n);
+    if (same) same.n = i.cr; else tw.push({d: i.date, r: '', t: i.type, o: i.titre, c: i.cr, w: 'Mathieu'});
+  });
+  return tw.sort((a, b) => (b.d || '0').localeCompare(a.d || '0'));
+}
+function histFor(p) { return histMerged(siteKey(p)).filter(h => !h.r || h.r !== p.ref); }
 function histBlock(list, n = 5) {
   if (!list.length) return '';
   const row = h => { const per = h.t === 'Préventif' ? '' : ''; const txt = h.c || (h.t === 'Préventif' ? 'Visite faite, pas de commentaire.' : '');
-    return `<div class="hrow"><div class="hrow-h"><b>${esc(h.d ? frDate(h.d) : 'Date ?')}</b><span class="badge ${TYPE_CLS[h.t] || (/(Dépannage|Astreinte)/.test(h.t) ? 't-dep' : /Travaux/.test(h.t) ? 't-prev' : 't-div')}">${esc(h.t)}</span><span class="mut small">${esc(h.w || '')}</span></div>${h.o ? `<div class="small hobj">${esc(h.o)}</div>` : ''}${txt ? `<div class="htxt${h.c ? '' : ' mut'}">${esc(txt)}</div>` : ''}<small class="mut">${esc(h.r)}</small></div>`; };
-  return `<section class="card hist2"><div class="sec-h"><h2>Historique du site</h2><span class="mut small">Twimm</span></div>
+    return `<div class="hrow"><div class="hrow-h"><b>${esc(h.d ? frDate(h.d) : 'Date ?')}</b><span class="badge ${TYPE_CLS[h.t] || (/(Dépannage|Astreinte)/.test(h.t) ? 't-dep' : /Travaux/.test(h.t) ? 't-prev' : 't-div')}">${esc(h.t)}</span><span class="mut small">${esc(h.w || '')}</span></div>${h.o ? `<div class="small hobj">${esc(h.o)}</div>` : ''}${txt ? `<div class="htxt${h.c ? '' : ' mut'}">${esc(txt)}</div>` : ''}${h.n && h.n !== h.c ? `<div class="hnote"><b>Tes notes :</b> ${esc(h.n)}</div>` : ''}${h.r ? `<small class="mut">${esc(h.r)}</small>` : ''}</div>`; };
+  return `<section class="card hist2"><div class="sec-h"><h2>Historique du site</h2></div>
   ${list.slice(0, n).map(row).join('')}${list.length > n ? `<details class="hmore"><summary>Voir les ${list.length - n} autres</summary>${list.slice(n).map(row).join('')}</details>` : ''}</section>`;
 }
 function viewVisite(id) {
@@ -539,8 +547,7 @@ function viewSite(id) {
   ${sec('reg', 'Régulation et réglages', null, s.regulation.length ? s.regulation.map(regBlock).join('') : '<p class="mut">À compléter.</p>', false)}
   ${(() => { const m = mesuresBlock(s.id); return m ? sec('mes', 'Mesures et courbes', null, `<div class="msrs">${m}</div>`, false) : ''; })()}
   ${sec('rel', 'Relevés', null, s.releves.length ? s.releves.map(r => `<h3 class="sub">${esc(r.titre)}</h3>${r.lignes.map(l => `<div class="rl"><span>${esc(l[0])}</span><span>${l[1] !== 'Index' ? esc(l[1]) + ' : ' : ''}<b>${esc(l[2])}</b></span></div>`).join('')}`).join('') : '<p class="mut">Aucun relevé.</p>', false)}
-  ${(() => { const h = ((DATA.historique || {})[id] || []); return h.length ? sec('twh', 'Historique Twimm', h.length, histBlock(h, 8).replace('<section class="card hist2">', '<div class="hist2">').replace(/<\/section>$/, '</div>'), false) : ''; })()}
-  ${sec('hist', 'Historique', hist.length, hist.map(i => `<div class="hist"><div><b class="d">${esc(frDate(i.date))}</b> <span class="badge ${TYPE_CLS[i.type] || ''}">${esc(i.type)}</span></div><div class="ti">${esc(i.titre)}</div><div class="small">${esc(i.cr)}</div></div>`).join('') || '<p class="mut">Aucune intervention.</p>', false)}
+  ${(() => { const h = histMerged(id); return sec('hist', 'Historique', h.length, h.length ? histBlock(h, 8).replace('<section class="card hist2">', '<div class="hist2">').replace(/<\/section>$/, '</div>').replace(/<div class="sec-h"><h2>Historique du site<\/h2><\/div>/, '') : '<p class="mut">Aucune intervention.</p>', false); })()}
   ${sec('contacts', 'Contacts', null, s.contacts.length ? s.contacts.map(c => `<div class="rl"><span>${esc(c[0])}</span><span>${esc(c[1])}${c[2] ? `<br><b>${esc(c[2])}</b>` : ''}</span></div>`).join('') : '<p class="mut">À compléter.</p>', false)}
   ${s.aCompleter && s.aCompleter.length ? sec('todo', 'Reste à compléter', s.aCompleter.length, `<ul>${s.aCompleter.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`, false) : ''}
   </div>`, {back: true});
