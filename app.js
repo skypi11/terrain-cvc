@@ -337,7 +337,7 @@ function twimmText(p) {
   if (full.length || part.length) act.push(`Visite ${per.length ? per.join(' / ') + ' ' : ''}réalisée selon gamme${full.length ? ' : ' + full.join(', ') : ''}${part.length ? (full.length ? ' ; en partie : ' : ', en partie : ') + part.join(', ') : ''}.`);
   if (o.v && num(o.v.gaz) != null) act.push(`Relevé compteur gaz : ${o.v.gaz} m³.`);
   const L = [];
-  L.push('Constat : ' + (rel.length ? cap(rel.join(', ')) + '.' + (al.length ? ' ' + al.join('. ') + '.' : '') : 'RAS.'));
+  L.push('Constat : ' + (rel.length ? cap(rel.join(', ')) + '.' : 'RAS.'));
   L.push('Action : ' + (act.join(' ') || 'Contrôle de l\'installation.'));
   L.push('Observations : ' + (cleanDict(o.note) || 'RAS.'));
   return L.join('\n');
