@@ -301,7 +301,7 @@ function crSection(p) {
   <textarea data-note rows="5" placeholder="Dicte en vrac avec le micro du clavier : constat, ce que tu as fait, ce qui reste à faire, pièces à commander…">${esc(o.note || '')}</textarea>
   <button class="btn wide send" data-send>Envoyer à Claude</button>
   <button class="btn ghost wide" data-tw>Copier pour Twimm (sans réseau)</button>
-  <pre class="twprev" data-twprev hidden></pre>
+  <div class="twbox" data-twbox hidden><pre class="twprev" data-twprev></pre><button class="btn sm" data-twcp>Copier</button></div>
   <p class="mut small crinfo">Tout est gardé sur le téléphone, même sans réseau. Avec du réseau : « Envoyer à Claude » copie le compte rendu et ouvre la conversation du projet ; colle et envoie, Claude te renvoie le texte propre pour Twimm. Sans réseau : « Copier pour Twimm » fait un compte rendu brut tout de suite. Les photos : prends-les avec l'appareil photo du téléphone et envoie-les à Claude quand tu veux, elles servent pour les fiches.</p></section>`;
 }
 function crText(p) {
@@ -371,9 +371,12 @@ function bindCR(p) {
   };
   box.querySelector('[data-tw]').onclick = async () => {
     upd(o => { o.note = ta.value; });
-    const t = twimmText(p), pre = box.querySelector('[data-twprev]'); pre.textContent = t; pre.hidden = false;
+    const t = twimmText(p), pre = box.querySelector('[data-twprev]'); pre.textContent = t; box.querySelector('[data-twbox]').hidden = false;
     try { await navigator.clipboard.writeText(t); toast('Copié : colle-le dans le bon Twimm.'); }
     catch (e) { const r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Texte sélectionné : fais Copier.'); }
+  };
+  box.querySelector('[data-twcp]').onclick = async () => {
+    try { await navigator.clipboard.writeText(box.querySelector('[data-twprev]').textContent); toast('Copié : colle-le dans le bon Twimm.'); } catch (e) { toast('Copie impossible : sélectionne le texte.'); }
   };
   box.querySelector('[data-send]').onclick = async () => {
     upd(o => { o.note = ta.value; });
