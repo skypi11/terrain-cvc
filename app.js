@@ -134,7 +134,7 @@ function visitCard(p) {
     <div><b>${esc(s.nom || p.lieu || p.titre || 'Intervention')}</b>
       <div class="small vtype">${esc(p.type || '')}${visitPers(p).map(l => `<em class="per ${PER_CLS(l)}">${l}</em>`).join('')}${p.titre && (s.nom || p.lieu) ? ' · ' + esc(p.titre) : ''}</div>
       <div class="mut small">${esc([s.ville || p.ville, p.duree, p.ref ? 'Twimm ' + p.ref : ''].filter(Boolean).join(' · '))}</div></div>
-    ${p.statut === 'Fait, bon à remplir' ? '<span class="badge r">Bon à remplir</span>' : done ? '<span class="badge ok">Fait ✓</span>' : (p.statut === 'Ouvert' && p.date < iso(new Date())) ? '<span class="badge r">Pas clôturé</span>' : pts ? `<span class="badge${st === pts ? ' ok' : ''}">${st}/${pts}</span>` : '<span class="chev">›</span>'}</a>`;
+    ${(() => { const o = crGet(p); return crFilled(o) && !o.envoye ? '<span class="badge w">CR à envoyer</span>' : ''; })()}${p.statut === 'Fait, bon à remplir' ? '<span class="badge r">Bon à remplir</span>' : done ? '<span class="badge ok">Fait ✓</span>' : (p.statut === 'Ouvert' && p.date < iso(new Date())) ? '<span class="badge r">Pas clôturé</span>' : pts ? `<span class="badge${st === pts ? ' ok' : ''}">${st}/${pts}</span>` : '<span class="chev">›</span>'}</a>`;
 }
 function viewPlanning() {
   const mode = LS.get('pv', 'jour');
@@ -198,6 +198,7 @@ function viewContrat(id) {
   shell(c.nom, `<div class="vhead"><h1>${esc(c.nom)}</h1>${c.ville ? `<div class="mut">${esc(c.ville)}</div>` : ''}</div>
   ${up ? `<a class="next" href="#visite/${esc(up.id)}"><span>Prochaine visite</span><b>${esc(cap(longDate(parse(up.date))))} · ${esc(up.type || '')}</b></a>` : ''}
   ${contratBox(c, {page: true})}
+  ${(() => { const m = mesuresBlock(c.id); return m ? `<section class="card"><h2>Mesures</h2><div class="msrs">${m}</div></section>` : ''; })()}
   <p class="mut small" style="margin:12px 2px">Pas encore de fiche complète : à ta prochaine visite, dis à Claude ce que tu vois (accès, équipements, photos) et il la crée.</p>`, {back: true});
 }
 const vigBox = s => s.vigilance.length ? `<div class="box red"><h3>Points de vigilance</h3><ul>${s.vigilance.map(v => `<li><b>${esc(v[0])}</b> ${esc(v[1])}</li>`).join('')}</ul></div>` : '';
@@ -223,6 +224,168 @@ function eqIcon(n) {
 }
 const perOf = g => (/mensuel/i.test(g) ? 'Mensuel' : /trimestr/i.test(g) ? 'Trimestriel' : /semestr/i.test(g) ? 'Semestriel' : /annuel/i.test(g) ? 'Annuel' : /relev/i.test(g) ? 'Relevé' : '');
 const chk = (attr, on, txt) => `<label class="ck"><input type="checkbox" ${attr} ${on ? 'checked' : ''}><i></i><span>${txt}</span></label>`;
+// ---------- Compte rendu terrain (hors ligne) ----------
+const PDB = (() => { let db; return () => db || (db = new Promise((ok, ko) => { const r = indexedDB.open('tcvc-cr', 1); r.onupgradeneeded = () => r.result.createObjectStore('ph'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); })); })();
+const pdb = (mode, fn) => PDB().then(db => new Promise((ok, ko) => { const tx = db.transaction('ph', mode); const r = fn(tx.objectStore('ph')); tx.oncomplete = () => ok(r && r.result); tx.onerror = () => ko(tx.error); }));
+const phPut = (id, blob) => pdb('readwrite', st => st.put(blob, id));
+const phGet = id => pdb('readonly', st => st.get(id));
+const phDel = id => pdb('readwrite', st => st.delete(id));
+async function shrink(file) {
+  try {
+    const bmp = await createImageBitmap(file); const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(ok => c.toBlob(b => ok(b || file), 'image/jpeg', 0.82));
+  } catch (e) { return file; }
+}
+
+const MES = {
+  dep: ['Départ primaire', '°C'], ret: ['Retour primaire', '°C'], pres: ['Pression réseau', 'bar'], sdep: ['Départ secondaire', '°C'],
+  ecs: ['Stockage ECS', '°C'], bcl: ['Retour boucle ECS', '°C'], th: ['TH eau adoucie', '°f'],
+  pdep: ['Départ PAC', '°C'], pret: ['Retour PAC', '°C'], cuve: ['Niveau cuve fioul', 'cm'], gaz: ['Index compteur gaz', 'm³']
+};
+const crKey = p => p.id + (String(p.id).startsWith('site:') ? ':' + p.date : '');
+const crGet = p => LS.get('cr.' + crKey(p), {});
+const crSet = (p, o) => { o.maj = new Date().toISOString(); o.sk = siteKey(p); o.date = p.date; o.pid = p.id; LS.set('cr.' + crKey(p), o); };
+const crFilled = o => !!(o && ((o.note || '').trim() || Object.values(o.v || {}).some(x => x !== '' && x != null) || (o.ph || []).length));
+function siteKey(p) { if (p.site) return p.site; const c = contratFor(p.lieu); return c ? c.id : normN(p.lieu || p.titre || ''); }
+function allCR() { const out = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('tcvc.cr.')) { try { out.push([k.slice(8), JSON.parse(localStorage.getItem(k))]); } catch (e) {} } } return out; }
+function mesFields(p) {
+  const s = site(p.site), c = s ? s.contrat : contratFor(p.lieu);
+  const txt = [(p.gammes || []).map(g => g[0] + ' ' + g[1]).join(' '), c ? c.lignes.map(l => l[1].join(' ')).join(' ') : '', s ? JSON.stringify(s.groupes || s.equipements || '') : '', p.objet || '', s ? (s.energie || '') + ' ' + (s.resume || '') : ''].join(' ').toLowerCase();
+  const f = [];
+  const chauf = /chaufferie|chaudi/.test(txt);
+  if (chauf) f.push('dep', 'ret', 'pres');
+  if (/sous.station/.test(txt)) f.push('sdep', 'pres');
+  if (/pac|pompe à chaleur/.test(txt)) f.push('pdep', 'pret');
+  if (/ecs|eau chaude/.test(txt)) f.push('ecs', 'bcl');
+  if (/adouc/.test(txt)) f.push('th');
+  if (/fioul|fuel/.test(txt)) f.push('cuve');
+  if (c && (c.notes || []).some(n => /P1/.test(n))) f.push('gaz');
+  if (!f.length) f.push('dep', 'ret', 'pres');
+  return [...new Set(f)];
+}
+function mesHist(sk, exceptKey) {
+  const h = ((DATA.mesures || {})[sk] || []).map(m => ({d: m.d, v: m.v}));
+  allCR().forEach(([k, o]) => { if (o.sk === sk && k !== exceptKey && o.v) h.push({d: o.date, v: o.v, loc: 1}); });
+  const by = {};
+  h.forEach(m => { const v = {}; Object.entries(m.v || {}).forEach(([k, x]) => { if (x !== '' && x != null) v[k] = x; }); by[m.d] = m.loc ? Object.assign(by[m.d] || {}, v) : Object.assign(v, by[m.d] || {}); });
+  return Object.keys(by).sort().map(d => ({d, v: by[d]}));
+}
+const num = x => { if (x === '' || x == null) return null; const n = parseFloat(String(x).replace(/\s/g, '').replace(',', '.')); return isNaN(n) ? null : n; };
+const fmtN = n => String(Math.round(n * 100) / 100).replace('.', ',');
+function lastOf(hist, k, before) { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].d < before && num(hist[i].v[k]) != null) return {d: hist[i].d, n: num(hist[i].v[k])}; return null; }
+function mesAlert(k, n, last, p) {
+  if (n == null) return '';
+  if (k === 'ecs' && n < 55) return ['r', 'Sous 55 °C : risque légionelle'];
+  if (k === 'bcl' && n < 50) return ['r', 'Sous 50 °C : risque légionelle'];
+  if (k === 'pres' && n < 1) return ['r', 'Pression basse'];
+  if (k === 'pres' && last && last.n - n >= 0.3) return ['o', `En baisse depuis le ${frDate(last.d)} (${fmtN(last.n)} bar) : fuite ou appoint ?`];
+  if (k === 'th' && n > 5) return ['o', 'TH élevé : vérifier la régénération'];
+  if (k === 'gaz' && last) {
+    if (n < last.n) return ['r', `Index plus bas que le ${frDate(last.d)} : à vérifier`];
+    const j = Math.max(1, Math.round((parse(p.date) - parse(last.d)) / 864e5));
+    return ['i', `${fmtN(n - last.n)} m³ depuis le ${frDate(last.d)} (${j} j, ${fmtN((n - last.n) / j)} m³/j)`];
+  }
+  return '';
+}
+function crSection(p) {
+  const o = crGet(p), sk = siteKey(p), hist = mesHist(sk, crKey(p)), fs = mesFields(p);
+  const row = k => { const [lab, u] = MES[k], v = (o.v || {})[k] ?? '', last = lastOf(hist, k, p.date), a = mesAlert(k, num(v), last, p);
+    return `<label class="mes"><span class="mes-l">${esc(lab)}</span><span class="mes-i"><input inputmode="decimal" data-mes="${k}" value="${esc(v)}" placeholder="—"><em>${esc(u)}</em></span>
+      <small class="mes-d" data-mesd="${k}">${a ? `<b class="al ${a[0]}">${esc(a[1])}</b>` : last ? `Dernier : ${esc(fmtN(last.n))} ${esc(u)} · ${esc(frDate(last.d))}` : 'Pas de relevé précédent'}</small></label>`; };
+  return `<section class="card cr" id="cr"><div class="sec-h"><h2>Compte rendu</h2><span class="crst ${o.envoye ? 'ok' : crFilled(o) ? 'w' : ''}" data-crst>${o.envoye ? 'Envoyé ✓' : crFilled(o) ? 'À envoyer' : 'Hors ligne OK'}</span></div>
+  <h3 class="crh">Relevés</h3><div class="mesg">${fs.map(row).join('')}</div>
+  <h3 class="crh">Ce que tu as fait</h3>
+  <textarea data-note rows="5" placeholder="Dicte en vrac avec le micro du clavier : constat, ce que tu as fait, ce qui reste à faire, pièces à commander…">${esc(o.note || '')}</textarea>
+  <h3 class="crh">Photos</h3>
+  <div class="phs" data-phs></div>
+  <label class="btn ghost phadd"><input type="file" accept="image/*" capture="environment" multiple data-phin hidden>＋ Photo</label>
+  <button class="btn wide send" data-send>Envoyer à Claude</button>
+  <p class="mut small crinfo">Tout est gardé sur le téléphone, même sans réseau. Quand tu as du réseau, « Envoyer à Claude » ouvre le partage : choisis Claude. Il fait le compte rendu Twimm, met la fiche à jour et remplit le bon le soir.</p></section>`;
+}
+function crText(p) {
+  const o = crGet(p), s = site(p.site), nom = s ? s.nom : (p.lieu || p.titre || 'Intervention');
+  const gst = new Set(LS.get('g.' + p.id, [])), ops = [], miss = [];
+  (p.gammes || []).forEach((g, gi) => g[2].forEach((op, oi) => (gst.has(gi + '.' + oi) ? ops : miss).push(`${g[0]} : ${op}`)));
+  const pst = new Set(LS.get('v.' + p.id, [])), pts = s ? visitPoints(p) : [];
+  const hist = mesHist(siteKey(p), crKey(p));
+  const mes = Object.entries(o.v || {}).filter(([k, v]) => num(v) != null && MES[k]).map(([k, v]) => { const a = mesAlert(k, num(v), lastOf(hist, k, p.date), p); return `- ${MES[k][0]} : ${v} ${MES[k][1]}${a ? ' (' + a[1] + ')' : ''}`; });
+  const L = [`Compte rendu terrain · ${nom} · ${cap(longDate(parse(p.date)))}${p.ref ? ' · Twimm ' + p.ref : ''}${p.type ? ' · ' + p.type : ''}${visitPers(p).length ? ' ' + visitPers(p).join('/').toLowerCase() : ''}`, ''];
+  if (ops.length) { L.push(`Gamme Twimm : ${ops.length}/${ops.length + miss.length} faites.`); if (miss.length) L.push('Pas cochées :', ...miss.map(x => '- ' + x)); L.push(''); }
+  if (pts.length && pst.size) { const pd = pts.filter((x, i) => pst.has(i)).map(x => x.t), pn = pts.filter((x, i) => !pst.has(i)).map(x => x.t); if (pd.length) L.push('Points du site faits :', ...pd.map(x => '- ' + x)); if (pn.length) L.push('Points du site pas faits :', ...pn.map(x => '- ' + x)); L.push(''); }
+  if (mes.length) L.push('Relevés :', ...mes, '');
+  L.push('Dictée :', (o.note || '').trim() || '(rien)', '');
+  if ((o.ph || []).length) L.push(`${o.ph.length} photo(s) jointe(s).`);
+  L.push('Claude : fais le compte rendu Twimm, mets la fiche et les relevés à jour.');
+  return L.join('\n');
+}
+function bindCR(p) {
+  const box = app.querySelector('#cr'); if (!box) return;
+  const st = () => { const o = crGet(p), b = box.querySelector('[data-crst]'); b.textContent = o.envoye ? 'Envoyé ✓' : crFilled(o) ? 'À envoyer' : 'Hors ligne OK'; b.className = 'crst ' + (o.envoye ? 'ok' : crFilled(o) ? 'w' : ''); };
+  const upd = f => { const o = crGet(p); f(o); if (o.envoye) delete o.envoye; crSet(p, o); st(); };
+  const hist = mesHist(siteKey(p), crKey(p));
+  box.querySelectorAll('[data-mes]').forEach(i => i.oninput = () => {
+    upd(o => { (o.v = o.v || {})[i.dataset.mes] = i.value.trim(); });
+    const k = i.dataset.mes, last = lastOf(hist, k, p.date), a = mesAlert(k, num(i.value), last, p), d = box.querySelector(`[data-mesd="${k}"]`);
+    d.innerHTML = a ? `<b class="al ${a[0]}">${esc(a[1])}</b>` : last ? `Dernier : ${esc(fmtN(last.n))} ${esc(MES[k][1])} · ${esc(frDate(last.d))}` : 'Pas de relevé précédent';
+  });
+  const ta = box.querySelector('[data-note]'); let tmo;
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.max(120, ta.scrollHeight + 2) + 'px'; }; grow();
+  ta.oninput = () => { grow(); clearTimeout(tmo); tmo = setTimeout(() => upd(o => { o.note = ta.value; }), 300); };
+  ta.onblur = () => upd(o => { o.note = ta.value; });
+  const phs = box.querySelector('[data-phs]');
+  const drawPh = async () => {
+    const ids = crGet(p).ph || []; phs.innerHTML = ids.map(id => `<div class="pht" data-ph="${esc(id)}"><img alt=""><button data-phx="${esc(id)}" aria-label="Supprimer">×</button></div>`).join('');
+    for (const id of ids) { const b = await phGet(id).catch(() => null), im = phs.querySelector(`[data-ph="${id}"] img`); if (b && im) im.src = URL.createObjectURL(b); }
+    phs.querySelectorAll('[data-phx]').forEach(x => x.onclick = async () => { if (!confirmDel(x)) return; await phDel(x.dataset.phx).catch(() => {}); upd(o => { o.ph = (o.ph || []).filter(i => i !== x.dataset.phx); }); drawPh(); });
+  };
+  const confirmDel = x => { if (x.dataset.arm) return true; x.dataset.arm = 1; x.textContent = 'Suppr ?'; x.classList.add('arm'); setTimeout(() => { delete x.dataset.arm; x.textContent = '×'; x.classList.remove('arm'); }, 2500); return false; };
+  drawPh();
+  box.querySelector('[data-phin]').onchange = async e => {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    for (const f of e.target.files) { const id = 'ph' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); await phPut(id, await shrink(f)); upd(o => { (o.ph = o.ph || []).push(id); }); }
+    e.target.value = ''; drawPh();
+  };
+  box.querySelector('[data-send]').onclick = async () => {
+    upd(o => { o.note = ta.value; });
+    const o = crGet(p), text = crText(p);
+    const files = []; for (const [i, id] of (o.ph || []).entries()) { const b = await phGet(id).catch(() => null); if (b) files.push(new File([b], `${(p.ref || siteKey(p))}-${i + 1}.jpg`, {type: 'image/jpeg'})); }
+    const mark = () => { const x = crGet(p); x.envoye = new Date().toISOString(); LS.set('cr.' + crKey(p), x); st(); };
+    try {
+      if (navigator.share) {
+        const data = {title: 'Compte rendu terrain', text};
+        if (files.length && navigator.canShare && navigator.canShare({files})) data.files = files;
+        await navigator.share(data); mark();
+        if (files.length && !data.files) toast('Photos pas partagées par ce navigateur : envoie-les à part.');
+        return;
+      }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text); mark(); toast('Compte rendu copié : colle-le dans le chat Claude' + (files.length ? ', avec les photos.' : '.')); }
+    catch (e) { toast('Partage impossible ici.'); }
+  };
+}
+function toast(m) { let t = document.getElementById('toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); } t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 3500); }
+function pendingCR() { return allCR().filter(([k, o]) => crFilled(o) && !o.envoye).map(([k, o]) => ({k, o, p: DATA.planning.find(x => x.id === o.pid) || (String(o.pid).startsWith('site:') ? {id: o.pid, site: o.pid.slice(5), date: o.date} : null)})).filter(x => x.p); }
+function sparkSVG(pts) {
+  const W = 260, H = 54, xs = pts.map(q => +parse(q.d)), ys = pts.map(q => q.n), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const X = x => 6 + (x1 > x0 ? (x - x0) / (x1 - x0) : .5) * (W - 12), Y = y => H - 8 - (y1 > y0 ? (y - y0) / (y1 - y0) : .5) * (H - 16);
+  const d = pts.map((q, i) => `${i ? 'L' : 'M'}${X(+parse(q.d)).toFixed(1)},${Y(q.n).toFixed(1)}`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="spark" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${pts.map(q => `<circle cx="${X(+parse(q.d)).toFixed(1)}" cy="${Y(q.n).toFixed(1)}" r="2.6" fill="currentColor"/>`).join('')}</svg>`;
+}
+function mesuresBlock(sk) {
+  const h = mesHist(sk), out = [];
+  Object.keys(MES).forEach(k => { const pts = h.filter(q => num(q.v[k]) != null).map(q => ({d: q.d, n: num(q.v[k])})); if (!pts.length) return;
+    const l = pts[pts.length - 1], [lab, u] = MES[k];
+    let conso = '';
+    if (k === 'gaz' && pts.length > 1) { const per = (a, b) => { const j = Math.max(1, Math.round((parse(b.d) - parse(a.d)) / 864e5)); return {m: b.n - a.n, j, r: (b.n - a.n) / j}; };
+      const c1 = per(pts[pts.length - 2], l), c0 = pts.length > 2 ? per(pts[pts.length - 3], pts[pts.length - 2]) : null, ev = c0 && c0.r > 0 ? Math.round(100 * (c1.r / c0.r - 1)) : null;
+      conso = `<div class="small" style="margin-top:6px">Conso : <b>${esc(fmtN(c1.m))} m³</b> en ${c1.j} j (${esc(fmtN(c1.r))} m³/j)${ev != null ? ` · <b class="al ${ev > 30 ? 'o' : 'i'}">${ev > 0 ? '+' : ''}${ev} %</b> par rapport à la période d'avant` : ''}</div>`;
+      pts.forEach((q, i) => { if (i) q.c = q.n - pts[i - 1].n; }); }
+    out.push(`<div class="msr"><div class="msr-h"><span>${esc(lab)}</span><b>${esc(fmtN(l.n))} ${esc(u)}</b></div>${conso}${pts.length > 1 && k !== 'gaz' ? sparkSVG(pts.slice(-12)) : ''}${k === 'gaz' && pts.length > 2 ? sparkSVG(pts.slice(1).map(q => ({d: q.d, n: q.c})).slice(-12)) : ''}<small class="mut">${pts.length > 1 ? `${pts.length} relevés, du ${esc(frDate(pts[Math.max(0, pts.length - 12)].d))} au ${esc(frDate(l.d))}` : 'Relevé du ' + esc(frDate(l.d))}</small></div>`); });
+  return out.join('');
+}
+
 function viewVisite(id) {
   let p = DATA.planning.find(x => x.id === id);
   if (!p && id.startsWith('site:')) { const s = site(id.slice(5)); if (s) p = {id, site: s.id, type: ((s.visites || [])[0] || {}).type || 'Visite', date: iso(new Date())}; }
@@ -242,7 +405,7 @@ function viewVisite(id) {
       <div class="cks">${g[2].map((o, oi) => chk(`data-op="${gi}.${oi}"`, gst.has(gi + '.' + oi), esc(o))).join('')}</div></div>`; }).join('')}
     </section>` : '';
   const autres = p.autres && p.autres.length && !done ? `<section class="card"><h2>Autres bons ouverts sur ce site</h2>${p.autres.map(o => `<p class="small" style="margin:6px 0"><b>${esc(o[0])}</b><br>${esc(o[1])}</p>`).join('')}</section>` : '';
-  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="vtype"><span class="badge">${esc(p.type || 'Intervention')}</span>${visitPers(p).map(l => `<em class="per ${PER_CLS(l)}">${l}</em>`).join('')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${(() => { const lt = DATA.taches.filter(t => t.lieu === p.lieu && t.statut !== 'Fait'); return lt.length ? `<section class="card"><h2>Tâches en cours</h2>${lt.map(t => `<div class="trow"><b>${esc(t.titre)}</b></div>`).join('')}</section>` : ''; })()}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}${autres}${contratBox(contratFor(p.lieu))}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); bindOps(p); return; }
+  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="vtype"><span class="badge">${esc(p.type || 'Intervention')}</span>${visitPers(p).map(l => `<em class="per ${PER_CLS(l)}">${l}</em>`).join('')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${(() => { const lt = DATA.taches.filter(t => t.lieu === p.lieu && t.statut !== 'Fait'); return lt.length ? `<section class="card"><h2>Tâches en cours</h2>${lt.map(t => `<div class="trow"><b>${esc(t.titre)}</b></div>`).join('')}</section>` : ''; })()}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}${crSection(p)}${autres}${contratBox(contratFor(p.lieu))}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); bindOps(p); bindCR(p); return; }
   const pts = visitPoints(p), st = new Set(LS.get('v.' + p.id, []));
   const last = DATA.interventions.filter(i => i.site === s.id).sort((a, b) => b.date.localeCompare(a.date))[0];
   const dkey = x => x.split('/').reverse().join('');
@@ -256,12 +419,13 @@ function viewVisite(id) {
   ${twimm}
   <section class="card"><div class="sec-h"><h2>${twimm ? 'Points propres au site' : 'À faire sur place'}</h2><span data-pcount class="badge${st.size === pts.length && pts.length ? ' ok' : ''}">${st.size}/${pts.length}</span></div>
     <div class="cks">${pts.map((x, i) => chk(`data-pt="${i}"`, st.has(i), esc(x.t) + (x.tache ? ' <em class="tag">tâche en cours</em>' : ''))).join('') || '<p class="mut">Rien de noté pour ce type de visite.</p>'}</div>
-    <p class="mut small" style="margin:10px 0 0">Après la visite, dicte à Claude ce que tu as fait : il te rend le compte rendu Twimm et met la fiche à jour.</p></section>
+    </section>
+  ${crSection(p)}
   ${autres}
   ${rel ? `<section class="card"><h2>Derniers relevés</h2><div class="kvs">${rel}</div></section>` : ''}
   ${last ? `<section class="card"><h2>Dernier passage</h2><p class="small"><b>${esc(frDate(last.date))}</b> · ${esc(last.type)}${last.titre !== last.type ? ' : ' + esc(last.titre) : ''}</p><p class="small" style="margin:4px 0 0">${esc(last.cr)}</p></section>` : ''}
   <a class="btn wide" href="#site/${esc(s.id)}">Fiche complète du site ›</a>`, {back: true});
-  bindOps(p);
+  bindOps(p); bindCR(p);
   app.querySelectorAll('[data-pt]').forEach(b => b.onchange = () => { const x = new Set(LS.get('v.' + p.id, [])); b.checked ? x.add(+b.dataset.pt) : x.delete(+b.dataset.pt); LS.set('v.' + p.id, [...x]); const bd = app.querySelector('[data-pcount]'); bd.textContent = `${x.size}/${pts.length}`; bd.classList.toggle('ok', x.size === pts.length); });
 }
 
@@ -342,9 +506,10 @@ function viewSite(id) {
   ${sec('schema', 'Schéma de principe', null, s.schema ? `<div class="fig">${s.schema}</div>${s.schemaNote ? `<p class="mut small">${esc(s.schemaNote)}</p>` : ''}` : '<p class="mut">Pas encore de schéma : envoie des photos de la chaufferie à Claude.</p>', false)}
   ${sec('eq', 'Équipements', nbEq, s.equipements.map(g => `<h3 class="sub">${esc(g.groupe)}</h3>${g.items.length ? `<div class="eqs">${g.items.map(eqCard).join('')}</div>` : '<p class="mut small none">Rien de noté</p>'}`).join('') + (s.remarque ? `<p class="mut small">${esc(s.remarque)}</p>` : ''), false)}
   ${sec('reg', 'Régulation et réglages', null, s.regulation.length ? s.regulation.map(regBlock).join('') : '<p class="mut">À compléter.</p>', false)}
+  ${(() => { const m = mesuresBlock(s.id); return m ? sec('mes', 'Mesures et courbes', null, `<div class="msrs">${m}</div>`, false) : ''; })()}
   ${sec('rel', 'Relevés', null, s.releves.length ? s.releves.map(r => `<h3 class="sub">${esc(r.titre)}</h3>${r.lignes.map(l => `<div class="rl"><span>${esc(l[0])}</span><span>${l[1] !== 'Index' ? esc(l[1]) + ' : ' : ''}<b>${esc(l[2])}</b></span></div>`).join('')}`).join('') : '<p class="mut">Aucun relevé.</p>', false)}
   ${sec('hist', 'Historique', hist.length, hist.map(i => `<div class="hist"><div><b class="d">${esc(frDate(i.date))}</b> <span class="badge ${TYPE_CLS[i.type] || ''}">${esc(i.type)}</span></div><div class="ti">${esc(i.titre)}</div><div class="small">${esc(i.cr)}</div></div>`).join('') || '<p class="mut">Aucune intervention.</p>', false)}
-  ${sec('contacts', 'Contacts', null, s.contacts.length ? s.contacts.map(c => `<div class="rl"><span>${esc(c[0])}</span><span>${esc(c[1])}${c[2] ? `<br><a href="tel:${esc(c[2].replace(/\s/g, ''))}"><b>${esc(c[2])}</b></a>` : ''}</span></div>`).join('') : '<p class="mut">À compléter.</p>', false)}
+  ${sec('contacts', 'Contacts', null, s.contacts.length ? s.contacts.map(c => `<div class="rl"><span>${esc(c[0])}</span><span>${esc(c[1])}${c[2] ? `<br><b>${esc(c[2])}</b>` : ''}</span></div>`).join('') : '<p class="mut">À compléter.</p>', false)}
   ${s.aCompleter && s.aCompleter.length ? sec('todo', 'Reste à compléter', s.aCompleter.length, `<ul>${s.aCompleter.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`, false) : ''}
   </div>`, {back: true});
   app.querySelectorAll('details.acc').forEach(d => {
@@ -367,7 +532,8 @@ function viewTasks() {
   const by = DATA.sites.map(s => [s, tasks.filter(t => t.site === s.id)]).filter(x => x[1].length);
   const lieux = [...new Set(tasks.filter(t => !site(t.site)).map(t => t.lieu || 'Autres'))].map(l => [{nom: l, id: ''}, tasks.filter(t => !site(t.site) && (t.lieu || 'Autres') === l)]);
   by.push(...lieux);
-  shell('Tâches', `<div class="seg" style="margin-bottom:12px">${[['todo','À faire'],['done','Faites']].map(([k,l]) => `<button data-tf="${k}" class="${f===k?'on':''}">${l}</button>`).join('')}</div>
+  const pend = pendingCR();
+  shell('Tâches', `${pend.length ? `<section class="card pend"><h2>Comptes rendus à envoyer</h2>${pend.map(x => { const s = site(x.p.site); return `<a class="trow" href="#visite/${esc(x.p.id)}"><b>${esc(s ? s.nom : x.p.lieu || 'Intervention')}</b><div class="mut small">${esc(frDate(x.o.date))}${x.p.ref ? ' · ' + esc(x.p.ref) : ''} · pas encore envoyé ›</div></a>`; }).join('')}</section>` : ''}<div class="seg" style="margin-bottom:12px">${[['todo','À faire'],['done','Faites']].map(([k,l]) => `<button data-tf="${k}" class="${f===k?'on':''}">${l}</button>`).join('')}</div>
   ${by.map(([s, ts]) => `<h2 class="dayt">${s.id ? `<a href="#site/${esc(s.id)}">${esc(s.nom)} ›</a>` : esc(s.nom)}</h2><div class="card">${ts.map(t => `<div class="trow"><b>${esc(t.titre)}</b><div class="mut small">${esc(t.priorite || '')}${t.echeance ? ' · avant le ' + esc(frDate(t.echeance)) : ''}${t.statut === 'En cours' ? ' · en cours' : ''}</div></div>`).join('')}</div>`).join('') || '<div class="empty">Aucune tâche.</div>'}
   <p class="mut small" style="margin:14px 2px">Pour ajouter, terminer ou modifier une tâche, dis-le à Claude.</p>`);
   app.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => { LS.set('tf', b.dataset.tf); viewTasks(); });
