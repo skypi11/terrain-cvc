@@ -198,6 +198,7 @@ function viewContrat(id) {
   shell(c.nom, `<div class="vhead"><h1>${esc(c.nom)}</h1>${c.ville ? `<div class="mut">${esc(c.ville)}</div>` : ''}</div>
   ${up ? `<a class="next" href="#visite/${esc(up.id)}"><span>Prochaine visite</span><b>${esc(cap(longDate(parse(up.date))))} · ${esc(up.type || '')}</b></a>` : ''}
   ${contratBox(c, {page: true})}
+  ${histBlock((DATA.historique || {})[c.id] || [])}
   ${(() => { const m = mesuresBlock(c.id); return m ? `<section class="card"><h2>Mesures</h2><div class="msrs">${m}</div></section>` : ''; })()}
   <p class="mut small" style="margin:12px 2px">Pas encore de fiche complète : à ta prochaine visite, dis à Claude ce que tu vois (accès, équipements, photos) et il la crée.</p>`, {back: true});
 }
@@ -326,21 +327,21 @@ function cleanDict(t) {
 }
 function twimmText(p) {
   const o = crGet(p), hist = mesHist(siteKey(p), crKey(p));
-  const mes = Object.entries(o.v || {}).filter(([k, v]) => num(v) != null && MES[k]);
   const lc = x => x.charAt(0).toLowerCase() + x.slice(1);
-  const rel = mes.map(([k, v]) => `${lc(MES[k][0])} ${v} ${MES[k][1]}`);
-  const al = mes.map(([k, v]) => mesAlert(k, num(v), lastOf(hist, k, p.date), p)).map((a, i) => a && a[0] !== 'i' ? `${MES[mes[i][0]][0]} ${lc(a[1]).replace(" : ", ", ")}` : '').filter(Boolean);
-  const gst = new Set(LS.get('g.' + p.id, [])), full = [], part = [];
-  (p.gammes || []).forEach((g, gi) => { const k = g[2].filter((x, oi) => gst.has(gi + '.' + oi)).length; if (!k) return; (k === g[2].length ? full : part).push(lc(g[0].replace(/\s*\(.*?\)/g, ''))); });
+  const mes = Object.entries(o.v || {}).filter(([k, v]) => num(v) != null && MES[k]);
+  const rel = mes.map(([k, v]) => { let t = `${lc(MES[k][0])} ${v} ${MES[k][1]}`; if (k === 'pres') { const l = lastOf(hist, k, p.date); if (l && Math.abs(l.n - num(v)) >= 0.3) t += ` (${fmtN(l.n)} bar au dernier passage)`; } return t; });
+  const gst = new Set(LS.get('g.' + p.id, [])), eqs = [];
+  (p.gammes || []).forEach((g, gi) => { if (g[2].some((x, oi) => gst.has(gi + '.' + oi))) eqs.push(lc(g[0].replace(/\s*\(.*?\)/g, ''))); });
   const per = visitPers(p).filter(x => !/Relevé|Ronde/.test(x)).map(x => x.toLowerCase().replace(/el$/, 'elle'));
-  const act = [];
-  if (full.length || part.length) act.push(`Visite ${per.length ? per.join(' / ') + ' ' : ''}réalisée selon gamme${full.length ? ' : ' + full.join(', ') : ''}${part.length ? (full.length ? ' ; en partie : ' : ', en partie : ') + part.join(', ') : ''}.`);
-  if (o.v && num(o.v.gaz) != null) act.push(`Relevé compteur gaz : ${o.v.gaz} m³.`);
+  const head = per.length ? `Visite ${per.join(' / ')} selon gamme${eqs.length ? ' : ' + eqs.join(', ') : ''}.` : (p.type === 'Préventif' ? 'Visite selon gamme.' : '');
+  const pts = cleanDict(o.note).split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean);
   const L = [];
-  L.push('Constat : ' + (rel.length ? cap(rel.join(', ')) + '.' : 'RAS.'));
-  L.push('Action : ' + (act.join(' ') || 'Contrôle de l\'installation.'));
-  L.push('Observations : ' + (cleanDict(o.note) || 'RAS.'));
-  return L.join('\n');
+  if (head) L.push(head);
+  pts.forEach(x => L.push('- ' + x));
+  if (o.v && num(o.v.gaz) != null) L.push(`- Relevé compteur gaz : ${o.v.gaz} m³.`);
+  const rel2 = mes.filter(([k]) => k !== 'gaz').length ? rel.filter((x, i) => mes[i][0] !== 'gaz') : [];
+  if (rel2.length) L.push('- Relevés : ' + rel2.join(', ') + '.');
+  return L.join('\n') || 'Contrôle de l\'installation.';
 }
 function bindCR(p) {
   const box = app.querySelector('#cr'); if (!box) return;
@@ -408,6 +409,14 @@ function mesuresBlock(sk) {
   return out.join('');
 }
 
+function histFor(p) { const sk = siteKey(p); return ((DATA.historique || {})[sk] || []).filter(h => h.r !== p.ref); }
+function histBlock(list, n = 5) {
+  if (!list.length) return '';
+  const row = h => { const per = h.t === 'Préventif' ? '' : ''; const txt = h.c || (h.t === 'Préventif' ? 'Visite faite, pas de commentaire.' : '');
+    return `<div class="hrow"><div class="hrow-h"><b>${esc(h.d ? frDate(h.d) : 'Date ?')}</b><span class="badge ${TYPE_CLS[h.t] || (/(Dépannage|Astreinte)/.test(h.t) ? 't-dep' : /Travaux/.test(h.t) ? 't-prev' : 't-div')}">${esc(h.t)}</span><span class="mut small">${esc(h.w || '')}</span></div>${h.o ? `<div class="small hobj">${esc(h.o)}</div>` : ''}${txt ? `<div class="htxt${h.c ? '' : ' mut'}">${esc(txt)}</div>` : ''}<small class="mut">${esc(h.r)}</small></div>`; };
+  return `<section class="card hist2"><div class="sec-h"><h2>Historique du site</h2><span class="mut small">Twimm</span></div>
+  ${list.slice(0, n).map(row).join('')}${list.length > n ? `<details class="hmore"><summary>Voir les ${list.length - n} autres</summary>${list.slice(n).map(row).join('')}</details>` : ''}</section>`;
+}
 function viewVisite(id) {
   let p = DATA.planning.find(x => x.id === id);
   if (!p && id.startsWith('site:')) { const s = site(id.slice(5)); if (s) p = {id, site: s.id, type: ((s.visites || [])[0] || {}).type || 'Visite', date: iso(new Date())}; }
@@ -427,7 +436,7 @@ function viewVisite(id) {
       <div class="cks">${g[2].map((o, oi) => chk(`data-op="${gi}.${oi}"`, gst.has(gi + '.' + oi), esc(o))).join('')}</div></div>`; }).join('')}
     </section>` : '';
   const autres = p.autres && p.autres.length && !done ? `<section class="card"><h2>Autres bons ouverts sur ce site</h2>${p.autres.map(o => `<p class="small" style="margin:6px 0"><b>${esc(o[0])}</b><br>${esc(o[1])}</p>`).join('')}</section>` : '';
-  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="vtype"><span class="badge">${esc(p.type || 'Intervention')}</span>${visitPers(p).map(l => `<em class="per ${PER_CLS(l)}">${l}</em>`).join('')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${(() => { const lt = DATA.taches.filter(t => t.lieu === p.lieu && t.statut !== 'Fait'); return lt.length ? `<section class="card"><h2>Tâches en cours</h2>${lt.map(t => `<div class="trow"><b>${esc(t.titre)}</b></div>`).join('')}</section>` : ''; })()}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}${crSection(p)}${autres}${contratBox(contratFor(p.lieu))}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); bindOps(p); bindCR(p); return; }
+  if (!s) { shell(p.lieu || p.titre || 'Intervention', `<div class="vhead ${TYPE_CLS[p.type] || ''}"><span class="vtype"><span class="badge">${esc(p.type || 'Intervention')}</span>${visitPers(p).map(l => `<em class="per ${PER_CLS(l)}">${l}</em>`).join('')}</span><h1>${esc(p.lieu || p.titre || '')}</h1><div class="mut">${esc(when)}</div>${p.ville ? `<p class="small mut">${esc(p.ville)}</p>` : ''}${p.detail ? `<p class="small">${esc(p.detail)}</p>` : ''}</div>${doneBox}${(() => { const lt = DATA.taches.filter(t => t.lieu === p.lieu && t.statut !== 'Fait'); return lt.length ? `<section class="card"><h2>Tâches en cours</h2>${lt.map(t => `<div class="trow"><b>${esc(t.titre)}</b></div>`).join('')}</section>` : ''; })()}${twimm || (done ? '' : '<div class="note">Rien de plus dans Twimm pour cette intervention.</div>')}${crSection(p)}${autres}${histBlock(histFor(p))}${contratBox(contratFor(p.lieu))}<p class="mut small" style="margin:12px 2px">Pas encore de fiche pour ce site : après ta visite, dis à Claude ce que tu as vu (accès, équipements, photos) et il la crée.</p>`, {back: true}); bindOps(p); bindCR(p); return; }
   const pts = visitPoints(p), st = new Set(LS.get('v.' + p.id, []));
   const last = DATA.interventions.filter(i => i.site === s.id).sort((a, b) => b.date.localeCompare(a.date))[0];
   const dkey = x => x.split('/').reverse().join('');
@@ -445,7 +454,7 @@ function viewVisite(id) {
   ${crSection(p)}
   ${autres}
   ${rel ? `<section class="card"><h2>Derniers relevés</h2><div class="kvs">${rel}</div></section>` : ''}
-  ${last ? `<section class="card"><h2>Dernier passage</h2><p class="small"><b>${esc(frDate(last.date))}</b> · ${esc(last.type)}${last.titre !== last.type ? ' : ' + esc(last.titre) : ''}</p><p class="small" style="margin:4px 0 0">${esc(last.cr)}</p></section>` : ''}
+  ${histFor(p).length ? histBlock(histFor(p)) : last ? `<section class="card"><h2>Dernier passage</h2><p class="small"><b>${esc(frDate(last.date))}</b> · ${esc(last.type)}${last.titre !== last.type ? ' : ' + esc(last.titre) : ''}</p><p class="small" style="margin:4px 0 0">${esc(last.cr)}</p></section>` : ''}
   <a class="btn wide" href="#site/${esc(s.id)}">Fiche complète du site ›</a>`, {back: true});
   bindOps(p); bindCR(p);
   app.querySelectorAll('[data-pt]').forEach(b => b.onchange = () => { const x = new Set(LS.get('v.' + p.id, [])); b.checked ? x.add(+b.dataset.pt) : x.delete(+b.dataset.pt); LS.set('v.' + p.id, [...x]); const bd = app.querySelector('[data-pcount]'); bd.textContent = `${x.size}/${pts.length}`; bd.classList.toggle('ok', x.size === pts.length); });
@@ -530,6 +539,7 @@ function viewSite(id) {
   ${sec('reg', 'Régulation et réglages', null, s.regulation.length ? s.regulation.map(regBlock).join('') : '<p class="mut">À compléter.</p>', false)}
   ${(() => { const m = mesuresBlock(s.id); return m ? sec('mes', 'Mesures et courbes', null, `<div class="msrs">${m}</div>`, false) : ''; })()}
   ${sec('rel', 'Relevés', null, s.releves.length ? s.releves.map(r => `<h3 class="sub">${esc(r.titre)}</h3>${r.lignes.map(l => `<div class="rl"><span>${esc(l[0])}</span><span>${l[1] !== 'Index' ? esc(l[1]) + ' : ' : ''}<b>${esc(l[2])}</b></span></div>`).join('')}`).join('') : '<p class="mut">Aucun relevé.</p>', false)}
+  ${(() => { const h = ((DATA.historique || {})[id] || []); return h.length ? sec('twh', 'Historique Twimm', h.length, histBlock(h, 8).replace('<section class="card hist2">', '<div class="hist2">').replace(/<\/section>$/, '</div>'), false) : ''; })()}
   ${sec('hist', 'Historique', hist.length, hist.map(i => `<div class="hist"><div><b class="d">${esc(frDate(i.date))}</b> <span class="badge ${TYPE_CLS[i.type] || ''}">${esc(i.type)}</span></div><div class="ti">${esc(i.titre)}</div><div class="small">${esc(i.cr)}</div></div>`).join('') || '<p class="mut">Aucune intervention.</p>', false)}
   ${sec('contacts', 'Contacts', null, s.contacts.length ? s.contacts.map(c => `<div class="rl"><span>${esc(c[0])}</span><span>${esc(c[1])}${c[2] ? `<br><b>${esc(c[2])}</b>` : ''}</span></div>`).join('') : '<p class="mut">À compléter.</p>', false)}
   ${s.aCompleter && s.aCompleter.length ? sec('todo', 'Reste à compléter', s.aCompleter.length, `<ul>${s.aCompleter.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`, false) : ''}
