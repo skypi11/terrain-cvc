@@ -302,7 +302,9 @@ function crSection(p) {
   <div class="phs" data-phs></div>
   <label class="btn ghost phadd"><input type="file" accept="image/*" capture="environment" multiple data-phin hidden>＋ Photo</label>
   <button class="btn wide send" data-send>Envoyer à Claude</button>
-  <p class="mut small crinfo">Tout est gardé sur le téléphone, même sans réseau. Quand tu as du réseau, « Envoyer à Claude » ouvre le partage : choisis Claude. Il fait le compte rendu Twimm, met la fiche à jour et remplit le bon le soir.</p></section>`;
+  <button class="btn ghost wide" data-tw>Copier pour Twimm (sans réseau)</button>
+  <pre class="twprev" data-twprev hidden></pre>
+  <p class="mut small crinfo">Tout est gardé sur le téléphone, même sans réseau. Avec du réseau : « Envoyer à Claude », choisis Claude, il te renvoie le compte rendu Twimm propre à coller dans le bon. Sans réseau : « Copier pour Twimm » fait un compte rendu brut tout de suite ; envoie quand même à Claude plus tard pour la fiche et les relevés.</p></section>`;
 }
 function crText(p) {
   const o = crGet(p), s = site(p.site), nom = s ? s.nom : (p.lieu || p.titre || 'Intervention');
@@ -318,6 +320,29 @@ function crText(p) {
   L.push('Dictée :', (o.note || '').trim() || '(rien)', '');
   if ((o.ph || []).length) L.push(`${o.ph.length} photo(s) jointe(s).`);
   L.push('Claude : fais le compte rendu Twimm, mets la fiche et les relevés à jour.');
+  return L.join('\n');
+}
+function cleanDict(t) {
+  t = (t || '').replace(/\b(bon ben|ben|euh+|bah|du coup|voilà|en fait)\b[ ,]*/gi, '').replace(/\s+/g, ' ').replace(/\s+([,.])/g, '$1').trim();
+  t = t.replace(/(^|[.!?]\s+)([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase());
+  return t && !/[.!?]$/.test(t) ? t + '.' : t;
+}
+function twimmText(p) {
+  const o = crGet(p), hist = mesHist(siteKey(p), crKey(p));
+  const mes = Object.entries(o.v || {}).filter(([k, v]) => num(v) != null && MES[k]);
+  const lc = x => x.charAt(0).toLowerCase() + x.slice(1);
+  const rel = mes.map(([k, v]) => `${lc(MES[k][0])} ${v} ${MES[k][1]}`);
+  const al = mes.map(([k, v]) => mesAlert(k, num(v), lastOf(hist, k, p.date), p)).map((a, i) => a && a[0] !== 'i' ? `${MES[mes[i][0]][0]} ${lc(a[1]).replace(" : ", ", ")}` : '').filter(Boolean);
+  const gst = new Set(LS.get('g.' + p.id, [])), full = [], part = [];
+  (p.gammes || []).forEach((g, gi) => { const k = g[2].filter((x, oi) => gst.has(gi + '.' + oi)).length; if (!k) return; (k === g[2].length ? full : part).push(lc(g[0].replace(/\s*\(.*?\)/g, ''))); });
+  const per = visitPers(p).filter(x => !/Relevé|Ronde/.test(x)).map(x => x.toLowerCase().replace(/el$/, 'elle'));
+  const act = [];
+  if (full.length || part.length) act.push(`Visite ${per.length ? per.join(' / ') + ' ' : ''}réalisée selon gamme${full.length ? ' : ' + full.join(', ') : ''}${part.length ? (full.length ? ' ; en partie : ' : ', en partie : ') + part.join(', ') : ''}.`);
+  if (o.v && num(o.v.gaz) != null) act.push(`Relevé compteur gaz : ${o.v.gaz} m³.`);
+  const L = [];
+  L.push('Constat : ' + (rel.length ? cap(rel.join(', ')) + '.' + (al.length ? ' ' + al.join('. ') + '.' : '') : 'RAS.'));
+  L.push('Action : ' + (act.join(' ') || 'Contrôle de l\'installation.'));
+  L.push('Observations : ' + (cleanDict(o.note) || 'RAS.'));
   return L.join('\n');
 }
 function bindCR(p) {
@@ -346,6 +371,12 @@ function bindCR(p) {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     for (const f of e.target.files) { const id = 'ph' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); await phPut(id, await shrink(f)); upd(o => { (o.ph = o.ph || []).push(id); }); }
     e.target.value = ''; drawPh();
+  };
+  box.querySelector('[data-tw]').onclick = async () => {
+    upd(o => { o.note = ta.value; });
+    const t = twimmText(p), pre = box.querySelector('[data-twprev]'); pre.textContent = t; pre.hidden = false;
+    try { await navigator.clipboard.writeText(t); toast('Copié : colle-le dans le bon Twimm.'); }
+    catch (e) { const r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Texte sélectionné : fais Copier.'); }
   };
   box.querySelector('[data-send]').onclick = async () => {
     upd(o => { o.note = ta.value; });
