@@ -239,6 +239,7 @@ async function shrink(file) {
   } catch (e) { return file; }
 }
 
+const CHAT_URL = 'https://claude.ai/code/session_01RCiSYtv2JGdV3xQpsANqLZ';
 const MES = {
   dep: ['Départ primaire', '°C'], ret: ['Retour primaire', '°C'], pres: ['Pression réseau', 'bar'], sdep: ['Départ secondaire', '°C'],
   ecs: ['Stockage ECS', '°C'], bcl: ['Retour boucle ECS', '°C'], th: ['TH eau adoucie', '°f'],
@@ -298,13 +299,10 @@ function crSection(p) {
   <h3 class="crh">Relevés</h3><div class="mesg">${fs.map(row).join('')}</div>
   <h3 class="crh">Ce que tu as fait</h3>
   <textarea data-note rows="5" placeholder="Dicte en vrac avec le micro du clavier : constat, ce que tu as fait, ce qui reste à faire, pièces à commander…">${esc(o.note || '')}</textarea>
-  <h3 class="crh">Photos</h3>
-  <div class="phs" data-phs></div>
-  <label class="btn ghost phadd"><input type="file" accept="image/*" capture="environment" multiple data-phin hidden>＋ Photo</label>
   <button class="btn wide send" data-send>Envoyer à Claude</button>
   <button class="btn ghost wide" data-tw>Copier pour Twimm (sans réseau)</button>
   <pre class="twprev" data-twprev hidden></pre>
-  <p class="mut small crinfo">Tout est gardé sur le téléphone, même sans réseau. Avec du réseau : « Envoyer à Claude », choisis Claude, il te renvoie le compte rendu Twimm propre à coller dans le bon. Sans réseau : « Copier pour Twimm » fait un compte rendu brut tout de suite ; envoie quand même à Claude plus tard pour la fiche et les relevés.</p></section>`;
+  <p class="mut small crinfo">Tout est gardé sur le téléphone, même sans réseau. Avec du réseau : « Envoyer à Claude » copie le compte rendu et ouvre la conversation du projet ; colle et envoie, Claude te renvoie le texte propre pour Twimm. Sans réseau : « Copier pour Twimm » fait un compte rendu brut tout de suite. Les photos : prends-les avec l'appareil photo du téléphone et envoie-les à Claude quand tu veux, elles servent pour les fiches.</p></section>`;
 }
 function crText(p) {
   const o = crGet(p), s = site(p.site), nom = s ? s.nom : (p.lieu || p.titre || 'Intervention');
@@ -318,7 +316,6 @@ function crText(p) {
   if (pts.length && pst.size) { const pd = pts.filter((x, i) => pst.has(i)).map(x => x.t), pn = pts.filter((x, i) => !pst.has(i)).map(x => x.t); if (pd.length) L.push('Points du site faits :', ...pd.map(x => '- ' + x)); if (pn.length) L.push('Points du site pas faits :', ...pn.map(x => '- ' + x)); L.push(''); }
   if (mes.length) L.push('Relevés :', ...mes, '');
   L.push('Dictée :', (o.note || '').trim() || '(rien)', '');
-  if ((o.ph || []).length) L.push(`${o.ph.length} photo(s) jointe(s).`);
   L.push('Claude : fais le compte rendu Twimm, mets la fiche et les relevés à jour.');
   return L.join('\n');
 }
@@ -359,7 +356,7 @@ function bindCR(p) {
   const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.max(120, ta.scrollHeight + 2) + 'px'; }; grow();
   ta.oninput = () => { grow(); clearTimeout(tmo); tmo = setTimeout(() => upd(o => { o.note = ta.value; }), 300); };
   ta.onblur = () => upd(o => { o.note = ta.value; });
-  const phs = box.querySelector('[data-phs]');
+  const phs = box.querySelector('[data-phs]') || document.createElement('div');
   const drawPh = async () => {
     const ids = crGet(p).ph || []; phs.innerHTML = ids.map(id => `<div class="pht" data-ph="${esc(id)}"><img alt=""><button data-phx="${esc(id)}" aria-label="Supprimer">×</button></div>`).join('');
     for (const id of ids) { const b = await phGet(id).catch(() => null), im = phs.querySelector(`[data-ph="${id}"] img`); if (b && im) im.src = URL.createObjectURL(b); }
@@ -367,7 +364,7 @@ function bindCR(p) {
   };
   const confirmDel = x => { if (x.dataset.arm) return true; x.dataset.arm = 1; x.textContent = 'Suppr ?'; x.classList.add('arm'); setTimeout(() => { delete x.dataset.arm; x.textContent = '×'; x.classList.remove('arm'); }, 2500); return false; };
   drawPh();
-  box.querySelector('[data-phin]').onchange = async e => {
+  const phin = box.querySelector('[data-phin]'); if (phin) phin.onchange = async e => {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     for (const f of e.target.files) { const id = 'ph' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); await phPut(id, await shrink(f)); upd(o => { (o.ph = o.ph || []).push(id); }); }
     e.target.value = ''; drawPh();
@@ -380,20 +377,11 @@ function bindCR(p) {
   };
   box.querySelector('[data-send]').onclick = async () => {
     upd(o => { o.note = ta.value; });
-    const o = crGet(p), text = crText(p);
-    const files = []; for (const [i, id] of (o.ph || []).entries()) { const b = await phGet(id).catch(() => null); if (b) files.push(new File([b], `${(p.ref || siteKey(p))}-${i + 1}.jpg`, {type: 'image/jpeg'})); }
-    const mark = () => { const x = crGet(p); x.envoye = new Date().toISOString(); LS.set('cr.' + crKey(p), x); st(); };
-    try {
-      if (navigator.share) {
-        const data = {title: 'Compte rendu terrain', text};
-        if (files.length && navigator.canShare && navigator.canShare({files})) data.files = files;
-        await navigator.share(data); mark();
-        if (files.length && !data.files) toast('Photos pas partagées par ce navigateur : envoie-les à part.');
-        return;
-      }
-    } catch (e) { if (e && e.name === 'AbortError') return; }
-    try { await navigator.clipboard.writeText(text); mark(); toast('Compte rendu copié : colle-le dans le chat Claude' + (files.length ? ', avec les photos.' : '.')); }
-    catch (e) { toast('Partage impossible ici.'); }
+    const text = crText(p);
+    try { await navigator.clipboard.writeText(text); } catch (e) { toast('Copie impossible ici.'); return; }
+    const x = crGet(p); x.envoye = new Date().toISOString(); LS.set('cr.' + crKey(p), x); st();
+    toast('Copié : colle-le dans la conversation Claude et envoie.');
+    setTimeout(() => window.open(CHAT_URL, '_blank'), 600);
   };
 }
 function toast(m) { let t = document.getElementById('toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); } t.textContent = m; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 3500); }
