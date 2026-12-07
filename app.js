@@ -79,7 +79,7 @@ function itemsOn(day) {
 const TYPE_CLS = {'Préventif':'t-mens', 'Visite mensuelle':'t-mens', 'Visite':'t-mens', 'Ronde':'t-mens', 'Curatif':'t-dep', 'Dépannage':'t-dep', 'Travaux':'t-prev', 'Divers':'t-div'};
 function isDone(p) {
   if (p.reunion) return false;
-  if (p.statut === 'Clôturé' || p.statut === 'Fait, bon à remplir') return true;
+  if (p.statut === 'Clôturé' || p.statut === 'Fait' || p.statut === 'Fait, bon à remplir') return true;
   if (p.statut === 'Ouvert') return false;
   return p.date < iso(new Date());
 }
@@ -341,7 +341,8 @@ function twimmText(p) {
   if (o.v && num(o.v.gaz) != null) L.push(`- Relevé compteur gaz : ${o.v.gaz} m³.`);
   const rel2 = mes.filter(([k]) => k !== 'gaz').length ? rel.filter((x, i) => mes[i][0] !== 'gaz') : [];
   if (rel2.length) L.push('- Relevés : ' + rel2.join(', ') + '.');
-  return L.join('\n') || 'Contrôle de l\'installation.';
+  L.push('Fonctionnement général de l\'installation : correct.');
+  return L.join('\n');
 }
 function bindCR(p) {
   const box = app.querySelector('#cr'); if (!box) return;
