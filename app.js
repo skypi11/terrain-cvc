@@ -76,11 +76,11 @@ function itemsOn(day) {
   if (r && day.getDay() === r.jour) list.push({id: 'reunion-' + ds, date: ds, debut: r.debut, fin: r.fin, titre: r.titre, reunion: true});
   return list.sort((a, b) => (a.debut || '99').localeCompare(b.debut || '99'));
 }
-const TYPE_CLS = {'Préventif':'t-mens', 'Visite mensuelle':'t-mens', 'Visite':'t-mens', 'Ronde':'t-mens', 'Curatif':'t-dep', 'Dépannage':'t-dep', 'Travaux':'t-prev', 'Divers':'t-div'};
+const TYPE_CLS = {'Préventif':'t-mens', 'Visite mensuelle':'t-mens', 'Visite':'t-mens', 'Ronde':'t-mens', 'Curatif':'t-dep', 'Dépannage':'t-dep', 'Travaux':'t-prev', 'Divers':'t-div', 'Prise en charge':'t-div'};
 function isDone(p) {
   if (p.reunion) return false;
   if (p.statut === 'Clôturé' || p.statut === 'Fait' || p.statut === 'Fait, bon à remplir') return true;
-  if (p.statut === 'Ouvert') return false;
+  if (p.statut === 'Ouvert' || p.statut === 'À replanifier') return false;
   return p.date < iso(new Date());
 }
 function visitPoints(p) {
@@ -134,7 +134,33 @@ function visitCard(p) {
     <div><b>${esc(s.nom || p.lieu || p.titre || 'Intervention')}</b>
       <div class="small vtype">${esc(p.type || '')}${visitPers(p).map(l => `<em class="per ${PER_CLS(l)}">${l}</em>`).join('')}${p.titre && (s.nom || p.lieu) ? ' · ' + esc(p.titre) : ''}</div>
       <div class="mut small">${esc([s.ville || p.ville, p.duree, p.ref ? 'Twimm ' + p.ref : ''].filter(Boolean).join(' · '))}</div></div>
-    ${(() => { const o = crGet(p); return crFilled(o) && !o.envoye ? '<span class="badge w">CR à envoyer</span>' : ''; })()}${p.statut === 'Fait, bon à remplir' ? '<span class="badge r">Bon à remplir</span>' : done ? '<span class="badge ok">Fait ✓</span>' : (p.statut === 'Ouvert' && p.date < iso(new Date())) ? '<span class="badge r">Pas clôturé</span>' : pts ? `<span class="badge${st === pts ? ' ok' : ''}">${st}/${pts}</span>` : '<span class="chev">›</span>'}</a>`;
+    ${(() => { const o = crGet(p); return crFilled(o) && !o.envoye ? '<span class="badge w">CR à envoyer</span>' : ''; })()}${p.statut === 'À replanifier' ? '<span class="badge r">À replanifier</span>' : p.statut === 'Fait, bon à remplir' ? '<span class="badge r">Bon à remplir</span>' : done ? '<span class="badge ok">Fait ✓</span>' : (p.statut === 'Ouvert' && p.date < iso(new Date())) ? '<span class="badge r">Pas clôturé</span>' : pts ? `<span class="badge${st === pts ? ' ok' : ''}">${st}/${pts}</span>` : '<span class="chev">›</span>'}</a>`;
+}
+// Temps libre : trous d'au moins 30 min dans les horaires de travail (jours ouvrés, aujourd'hui et après)
+const HORAIRES = () => DATA.horaires || [['08:00', '12:00'], ['13:00', '17:00']];
+const toMin = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
+const toHM = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+const durTxt = n => (n >= 60 ? Math.floor(n / 60) + ' h' + (n % 60 ? ' ' + String(n % 60).padStart(2, '0') : '') : n + ' min');
+function freeSlots(day, its) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (day < today || day.getDay() === 0 || day.getDay() === 6) return [];
+  let from = 0;
+  if (iso(day) === iso(today)) { const n = new Date(); from = Math.ceil((n.getHours() * 60 + n.getMinutes()) / 15) * 15; }
+  const busy = its.filter(p => p.debut && p.fin && p.statut !== 'À replanifier').map(p => [toMin(p.debut), toMin(p.fin)]).sort((a, b) => a[0] - b[0]);
+  const out = [];
+  for (const [ha, hb] of HORAIRES().map(x => x.map(toMin))) {
+    let cur = Math.max(ha, from);
+    for (const [a, b] of busy) { if (b <= cur || a >= hb) continue; if (a - cur >= 30) out.push([cur, a]); cur = Math.max(cur, b); }
+    if (hb - cur >= 30) out.push([cur, hb]);
+  }
+  return out;
+}
+function dayCards(d) {
+  const its = itemsOn(d), fr = freeSlots(d, its);
+  const cards = its.map(p => [p.debut ? toMin(p.debut) : 9999, visitCard(p)])
+    .concat(fr.map(([a, b]) => [a + 0.5, `<div class="vis libre"><div class="h">${toHM(a)}<small>${toHM(b)}</small></div><div><b>Libre · ${durTxt(b - a)}</b></div></div>`]))
+    .sort((x, y) => x[0] - y[0]).map(x => x[1]);
+  return {html: cards.join(''), libre: fr.reduce((n, [a, b]) => n + b - a, 0), n: its.length};
 }
 function viewPlanning() {
   const mode = LS.get('pv', 'jour');
@@ -143,12 +169,14 @@ function viewPlanning() {
   let title = '', body = '';
   if (mode === 'jour') {
     title = cap(longDate(cur));
-    body = `<div class="stack">${itemsOn(cur).map(visitCard).join('') || '<div class="empty">Rien de prévu ce jour-là.</div>'}</div>`;
+    const dc = dayCards(cur);
+    body = `${dc.libre ? `<p class="mut small" style="margin:-6px 2px 10px">Temps libre : <b>${durTxt(dc.libre)}</b></p>` : ''}<div class="stack">${dc.html || '<div class="empty">Rien de prévu ce jour-là.</div>'}</div>`;
   } else if (mode === 'semaine') {
     const m = monday(cur);
     title = `Semaine du ${m.getDate()} ${MOIS[m.getMonth()]}`;
     body = [0,1,2,3,4,5,6].map(i => { const d = addDays(m, i), its = itemsOn(d); if (i > 4 && !its.length) return '';
-      return `<button class="day${iso(d) === iso(today) ? ' today' : ''}" data-goday="${iso(d)}">${cap(longDate(d))}<span>${its.filter(x => !x.reunion).length || ''}</span></button><div class="stack">${its.map(visitCard).join('') || '<div class="empty sm">Rien de prévu</div>'}</div>`; }).join('');
+      const dc = dayCards(d);
+      return `<button class="day${iso(d) === iso(today) ? ' today' : ''}" data-goday="${iso(d)}">${cap(longDate(d))}<span>${dc.libre ? `<em class="lib">${durTxt(dc.libre)} libre</em>` : ''}${its.filter(x => !x.reunion).length || ''}</span></button><div class="stack">${dc.html || '<div class="empty sm">Rien de prévu</div>'}</div>`; }).join('');
   } else {
     title = cap(MOIS[cur.getMonth()]) + ' ' + cur.getFullYear();
     const start = monday(new Date(cur.getFullYear(), cur.getMonth(), 1));
@@ -159,14 +187,14 @@ function viewPlanning() {
       cells += `<button class="cell${d.getMonth() !== cur.getMonth() ? ' out' : ''}${iso(d) === iso(today) ? ' today' : ''}${iso(d) === iso(cur) ? ' sel' : ''}" data-pick="${iso(d)}"><span>${d.getDate()}</span><i>${its.slice(0,4).map(x => `<em class="${TYPE_CLS[x.type] || ''}"></em>`).join('')}</i></button>`;
     }
     body = `<div class="cal"><div class="cal-h">${['L','M','M','J','V','S','D'].map(x => `<span>${x}</span>`).join('')}</div><div class="cal-g">${cells}</div></div>
-      <h2 class="dayt">${cap(longDate(cur))}</h2><div class="stack">${itemsOn(cur).map(visitCard).join('') || '<div class="empty sm">Rien de prévu</div>'}</div>`;
+      <h2 class="dayt">${cap(longDate(cur))}</h2><div class="stack">${dayCards(cur).html || '<div class="empty sm">Rien de prévu</div>'}</div>`;
   }
   const empty = !DATA.planning.length ? `<div class="note">Planning pas encore recopié depuis Twimm. Demande à Claude : « recopie mon planning ».</div>` : (DATA.planningMaj ? `<p class="mut small" style="margin:-4px 2px 10px">Recopié de Twimm le ${esc(frDate(DATA.planningMaj))}</p>` : '');
   shell('Planning', `
   <div class="pnav"><div class="seg">${[['jour','Jour'],['semaine','Semaine'],['mois','Mois']].map(([k,l]) => `<button data-pv="${k}" class="${mode===k?'on':''}">${l}</button>`).join('')}</div>
   <div class="arrows"><button data-shift="-1" aria-label="Précédent">‹</button><button data-today>Auj.</button><button data-shift="1" aria-label="Suivant">›</button></div></div>
   <h1 class="ptitle">${esc(title)}</h1>${empty}${body}
-  <div class="leg"><span><em class="t-mens"></em>Préventif</span><span><em class="t-dep"></em>Curatif</span><span><em class="t-prev"></em>Travaux</span><span><em class="t-div"></em>Divers</span></div>`, {keepScroll: KEEP});
+  <div class="leg"><span><em class="t-mens"></em>Préventif</span><span><em class="t-dep"></em>Curatif</span><span><em class="t-prev"></em>Travaux</span><span><em class="t-div"></em>Divers</span><span><em class="t-lib"></em>Libre</span></div>`, {keepScroll: KEEP});
   app.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { LS.set('pv', b.dataset.pv); viewPlanning(); });
   app.querySelectorAll('[data-shift]').forEach(b => b.onclick = () => { const k = +b.dataset.shift; LS.set('pd', iso(mode === 'jour' ? addDays(cur, k) : mode === 'semaine' ? addDays(cur, 7 * k) : new Date(cur.getFullYear(), cur.getMonth() + k, 1))); viewPlanning(); });
   app.querySelector('[data-today]').onclick = () => { LS.set('pd', iso(today)); viewPlanning(); };
