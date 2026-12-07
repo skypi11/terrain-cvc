@@ -281,6 +281,7 @@ const crFilled = o => !!(o && ((o.note || '').trim() || Object.values(o.v || {})
 function siteKey(p) { if (p.site) return p.site; const c = contratFor(p.lieu); return c ? c.id : normN(p.lieu || p.titre || ''); }
 function allCR() { const out = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('tcvc.cr.')) { try { out.push([k.slice(8), JSON.parse(localStorage.getItem(k))]); } catch (e) {} } } return out; }
 function mesFields(p) {
+  if (p.type === 'Travaux' || p.type === 'Prise en charge') return []; // travaux : pas de relevés, tout va dans le texte du CR
   const s = site(p.site), c = s ? s.contrat : contratFor(p.lieu);
   const txt = [(p.gammes || []).map(g => g[0] + ' ' + g[1]).join(' '), c ? c.lignes.map(l => l[1].join(' ')).join(' ') : '', s ? JSON.stringify(s.groupes || s.equipements || '') : '', p.objet || '', s ? (s.energie || '') + ' ' + (s.resume || '') : ''].join(' ').toLowerCase();
   const f = [];
@@ -325,7 +326,7 @@ function crSection(p) {
     return `<label class="mes"><span class="mes-l">${esc(lab)}</span><span class="mes-i"><input inputmode="decimal" data-mes="${k}" value="${esc(v)}" placeholder="—"><em>${esc(u)}</em></span>
       <small class="mes-d" data-mesd="${k}">${a ? `<b class="al ${a[0]}">${esc(a[1])}</b>` : last ? `Dernier : ${esc(fmtN(last.n))} ${esc(u)} · ${esc(frDate(last.d))}` : 'Pas de relevé précédent'}</small></label>`; };
   return `<section class="card cr" id="cr"><div class="sec-h"><h2>Compte rendu</h2><span class="crst ${o.envoye ? 'ok' : crFilled(o) ? 'w' : ''}" data-crst>${o.envoye ? 'Envoyé ✓' : crFilled(o) ? 'À envoyer' : 'Hors ligne OK'}</span></div>
-  <h3 class="crh">Relevés</h3><div class="mesg">${fs.map(row).join('')}</div>
+  ${fs.length ? `<h3 class="crh">Relevés</h3><div class="mesg">${fs.map(row).join('')}</div>` : ''}
   <h3 class="crh">Ce que tu as fait</h3>
   <textarea data-note rows="5" placeholder="Dicte en vrac avec le micro du clavier : constat, ce que tu as fait, ce qui reste à faire, pièces à commander…">${esc(o.note || '')}</textarea>
   <button class="btn wide send" data-send>Envoyer à Claude</button>
