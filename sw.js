@@ -1,5 +1,5 @@
 // Terrain CVC : fonctionnement hors ligne
-const SHELL = 'tcvc-shell-v17';
+const SHELL = 'tcvc-shell-v18';
 const DATA = 'tcvc-data';
 const FILES = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
