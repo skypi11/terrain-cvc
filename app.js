@@ -413,7 +413,7 @@ function mesuresBlock(sk) {
 function histMerged(sk) {
   const tw = ((DATA.historique || {})[sk] || []).map(h => Object.assign({}, h));
   (DATA.interventions || []).filter(i => i.site === sk).forEach(i => {
-    const same = tw.find(h => h.d === i.date && !h.n);
+    const same = tw.find(h => h.r && h.d === i.date && !h.n && (h.t === i.type || (h.t === 'Préventif') === /Préventif|Visite/.test(i.type)));
     if (same) same.n = i.cr; else tw.push({d: i.date, r: '', t: i.type, o: i.titre, c: i.cr, w: 'Mathieu'});
   });
   return tw.sort((a, b) => (b.d || '0').localeCompare(a.d || '0'));
