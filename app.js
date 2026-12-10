@@ -327,6 +327,7 @@ function crSection(p) {
       <small class="mes-d" data-mesd="${k}">${a ? `<b class="al ${a[0]}">${esc(a[1])}</b>` : last ? `Dernier : ${esc(fmtN(last.n))} ${esc(u)} · ${esc(frDate(last.d))}` : 'Pas de relevé précédent'}</small></label>`; };
   return `<section class="card cr" id="cr"><div class="sec-h"><h2>Compte rendu</h2><span class="crst ${o.envoye ? 'ok' : crFilled(o) ? 'w' : ''}" data-crst>${o.envoye ? 'Envoyé ✓' : crFilled(o) ? 'À envoyer' : 'Hors ligne OK'}</span></div>
   ${p.crFinal ? `<div class="crfinal"><h3 class="crh">Compte rendu prêt pour Twimm</h3><pre class="twprev" data-crfp>${esc(p.crFinal)}</pre><button class="btn wide" data-crf>Copier pour Twimm</button></div>` : ''}
+  ${(p.ph || []).length ? `<h3 class="crh">Photos de l'intervention</h3><div class="tph">${p.ph.map(([id, c]) => `<button type="button" class="ph-in" data-full="${esc(id)}" data-cap="${esc(c || '')}"><img data-ph="${esc(id)}" data-t="1" alt=""></button>`).join('')}</div>` : ''}
   ${fs.length ? `<h3 class="crh">Relevés</h3><div class="mesg">${fs.map(row).join('')}</div>` : ''}
   <h3 class="crh">Ce que tu as fait</h3>
   <textarea data-note rows="5" placeholder="Dicte en vrac avec le micro du clavier : constat, ce que tu as fait, ce qui reste à faire, pièces à commander…">${esc(o.note || '')}</textarea>
