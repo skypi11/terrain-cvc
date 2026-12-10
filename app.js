@@ -326,6 +326,7 @@ function crSection(p) {
     return `<label class="mes"><span class="mes-l">${esc(lab)}</span><span class="mes-i"><input inputmode="decimal" data-mes="${k}" value="${esc(v)}" placeholder="—"><em>${esc(u)}</em></span>
       <small class="mes-d" data-mesd="${k}">${a ? `<b class="al ${a[0]}">${esc(a[1])}</b>` : last ? `Dernier : ${esc(fmtN(last.n))} ${esc(u)} · ${esc(frDate(last.d))}` : 'Pas de relevé précédent'}</small></label>`; };
   return `<section class="card cr" id="cr"><div class="sec-h"><h2>Compte rendu</h2><span class="crst ${o.envoye ? 'ok' : crFilled(o) ? 'w' : ''}" data-crst>${o.envoye ? 'Envoyé ✓' : crFilled(o) ? 'À envoyer' : 'Hors ligne OK'}</span></div>
+  ${p.crFinal ? `<div class="crfinal"><h3 class="crh">Compte rendu prêt pour Twimm</h3><pre class="twprev" data-crfp>${esc(p.crFinal)}</pre><button class="btn wide" data-crf>Copier pour Twimm</button></div>` : ''}
   ${fs.length ? `<h3 class="crh">Relevés</h3><div class="mesg">${fs.map(row).join('')}</div>` : ''}
   <h3 class="crh">Ce que tu as fait</h3>
   <textarea data-note rows="5" placeholder="Dicte en vrac avec le micro du clavier : constat, ce que tu as fait, ce qui reste à faire, pièces à commander…">${esc(o.note || '')}</textarea>
@@ -405,6 +406,11 @@ function bindCR(p) {
     const t = twimmText(p), pre = box.querySelector('[data-twprev]'); pre.textContent = t; box.querySelector('[data-twbox]').hidden = false;
     try { await navigator.clipboard.writeText(t); toast('Copié : colle-le dans le bon Twimm.'); }
     catch (e) { const r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Texte sélectionné : fais Copier.'); }
+  };
+  const crf = box.querySelector('[data-crf]');
+  if (crf) crf.onclick = async () => {
+    try { await navigator.clipboard.writeText(p.crFinal); toast('Copié : colle-le dans le bon Twimm.'); }
+    catch (e) { const pre = box.querySelector('[data-crfp]'), r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Texte sélectionné : fais Copier.'); }
   };
   box.querySelector('[data-twcp]').onclick = async () => {
     try { await navigator.clipboard.writeText(box.querySelector('[data-twprev]').textContent); toast('Copié : colle-le dans le bon Twimm.'); } catch (e) { toast('Copie impossible : sélectionne le texte.'); }
